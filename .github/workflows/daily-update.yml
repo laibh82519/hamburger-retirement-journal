@@ -1,13 +1,12 @@
 name: Validated daily investment update
 
-# Enabled after real-data cloud deployment, replay, failure and privacy acceptance.
 on:
   schedule:
-    - cron: '0 23 * * *'  # 07:00 Asia/Taipei, UTC+8; GitHub may start late.
+    - cron: '0 23 * * *'
   workflow_dispatch:
     inputs:
       acceptance:
-        description: Run real-data replay and failure-preservation acceptance
+        description: Run cloud acceptance
         type: boolean
         default: false
             runner:
