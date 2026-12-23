@@ -46,7 +46,7 @@ def ocr(raw):
         with tempfile.TemporaryDirectory(prefix="retirement-ocr-") as temp:
             path = Path(temp) / "crop.png"
 
-            def read(box, mode, lang="chi_tra+eng", chars=None):
+            def read(box, mode, lang="chi_tra+eng", chars=None, *, scale=3, black_threshold=100, resample=None):
                 crop = image.crop(tuple(round(v * (w if i % 2 == 0 else h))
                                         for i, v in enumerate(box)))
                 def ink(p):
@@ -56,11 +56,11 @@ def ocr(raw):
                     if mode == "yellow":
                         return r > 175 and g > 125 and b < 155
                     if mode == "black":
-                        return max(p) < 100
+                        return max(p) < black_threshold
                     return min(p) > 130 or (r > 180 and g > 130)
                 mask = Image.new("L", crop.size)
                 mask.putdata([0 if ink(p) else 255 for p in crop.getdata()])
-                mask = ImageOps.expand(mask.resize((mask.width * 3, mask.height * 3)),
+                mask = ImageOps.expand(mask.resize((mask.width * scale, mask.height * scale), resample=resample),
                                        border=20, fill=255)
                 mask.save(path)
                 cmd = ["tesseract", str(path), "stdout", "-l", lang, "--psm", "7"]
@@ -98,11 +98,61 @@ def ocr(raw):
             if label[0].replace(" ", "") != "每月" or not re.fullmatch(r"\$\d[\d,]*", target):
                 raise InvalidInput("OCR_TARGET_INVALID")
             add(box, (label[0] + target, min(label[1], conf)))
-            box = (.132, .763, .337, .787)
-            graph_target = read(box, "black")
-            if not re.fullmatch(r"目標\$\d[\d,]*", graph_target[0].replace(" ", "")):
+            # The chart repeats the target in a separate yellow label.
+            # Mixed Chinese/English OCR can confuse commas or currency symbols.
+            # Read the chart amount independently, twice, without using the top amount.
+            graph_box = (.132, .763, .337, .787)
+            label_box = (.132, .759, .207, .791)
+            value_box = (.200, .759, .337, .791)
+
+            def optional_read(*args, **kwargs):
+                try:
+                    return read(*args, **kwargs)
+                except InvalidInput as error:
+                    if str(error) != "OCR_EMPTY_REGION":
+                        raise
+                    return "", 0.0
+
+            combined, combined_conf = optional_read(graph_box, "black")
+            combined = re.sub(r"\s+", "", combined)
+            label_conf = combined_conf if combined.startswith("目標") else 0.0
+            if label_conf < .25:
+                # Recognize the actual Chinese label, not a fabricated label.
+                for label_region in (label_box, (.132, .763, .204, .787)):
+                    observed, observed_conf = optional_read(
+                        label_region, "black", "chi_tra", scale=5,
+                        black_threshold=130, resample=Image.Resampling.LANCZOS)
+                    if re.sub(r"\s+", "", observed) in ("目標", "目標:", "目標："):
+                        label_conf = max(label_conf, observed_conf)
+            if label_conf < .25:
                 raise InvalidInput("OCR_TARGET_NOT_CORROBORATED")
-            add(box, graph_target)
+
+            chart_values = []
+            chart_confidences = []
+            for scale, threshold, resample in (
+                (3, 100, Image.Resampling.LANCZOS),
+                (5, 130, Image.Resampling.LANCZOS),
+            ):
+                observed, observed_conf = optional_read(
+                    value_box, "black", "eng", "0123456789,$",
+                    scale=scale, black_threshold=threshold, resample=resample)
+                observed = re.sub(r"\s+", "", observed)
+                # Do not guess, strip a decimal point, or repair a wrong digit.
+                if observed_conf < .25 or not re.fullmatch(r"\$(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)", observed):
+                    raise InvalidInput("OCR_TARGET_NOT_CORROBORATED")
+                chart_values.append(int(observed[1:].replace(",", "")))
+                chart_confidences.append(observed_conf)
+
+            if len(set(chart_values)) != 1 or chart_values[0] <= 0:
+                raise InvalidInput("OCR_TARGET_NOT_CORROBORATED")
+            # A valid mixed-language reading must not conflict with the split readings.
+            if combined_conf >= .25 and re.fullmatch(r"目標\$(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)", combined):
+                if int(combined.split("$", 1)[1].replace(",", "")) != chart_values[0]:
+                    raise InvalidInput("OCR_TARGET_NOT_CORROBORATED")
+            # The original parse_ocr independently compares this chart amount
+            # against the monthly target above and verifies the return percentage.
+            add(graph_box, ("目標$" + str(chart_values[0]),
+                            min(label_conf, *chart_confidences)))
 
             box = (.605, .60, .95, .677)
             amount, conf = read(box, "white", "eng", "0123456789,")
