@@ -88,11 +88,11 @@ def stage_cloud(output):
     new_image = not active or active["sources"]["screenshot"]["hash"] != digest(sources["screenshot"]["raw"])
     result = candidate(active, sources, ocr(sources["screenshot"]["raw"]) if new_image else None,
                        read_json(ROOT / "data/records.json"))
-        if result is None and os.environ.get("FORCE_PUBLISH") == "true" and active:
-            import copy
-            result = copy.deepcopy(active)
-            result["releaseId"] = uuid.uuid4().hex
-            result["public"]["releaseId"] = result["releaseId"]
+    if result is None and os.environ.get("FORCE_PUBLISH") == "true" and active:
+        import copy
+        result = copy.deepcopy(active)
+        result["releaseId"] = uuid.uuid4().hex
+        result["public"]["releaseId"] = result["releaseId"]
 
 
     if result is None:
