@@ -1,0 +1,10 @@
+{
+  "drive_folder_id": "SET_WITH_DRIVE_FOLDER_ID_SECRET",
+  "public_site_url": "SET_WITH_PUBLIC_SITE_URL_VARIABLE",
+  "state_namespace": "hamburger-retirement",
+  "selectors": {
+    "TW": ".*台股.*\\.csv",
+    "US": ".*美股.*\\.csv",
+    "screenshot": ".*\\.(?:png|jpe?g)"
+  }
+}

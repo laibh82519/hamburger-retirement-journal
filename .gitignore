@@ -1,0 +1,13 @@
+.DS_Store
+node_modules/
+*.log
+.test-output/
+
+sites/
+.private/
+.venv/
+__pycache__/
+*.pyc
+dist/
+assets/
+screenshot-outline.mjs

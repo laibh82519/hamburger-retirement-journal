@@ -1,0 +1,90 @@
+name: Validated daily investment update
+
+# Deliberately manual-only until the user has reviewed test results.
+# After approval, enable these two lines below `on:`:
+#   schedule:
+#     - cron: '0 23 * * *'  # 07:00 Asia/Taipei, UTC+8; GitHub may start late.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: retirement-pages-and-checkpoint
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: vars.PUBLICATION_APPROVED == 'true' && github.event.repository.private == false && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: macos-15
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    env:
+      PUBLICATION_APPROVED: ${{ vars.PUBLICATION_APPROVED }}
+      PUBLIC_SITE_URL: ${{ vars.PUBLIC_SITE_URL }}
+      STATE_NAMESPACE: ${{ vars.STATE_NAMESPACE || 'hamburger-retirement' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Validate deterministic update logic
+        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Validate browser data contract
+        run: node --test tests/data.test.mjs
+      - name: Read private inputs and stage validated public output
+        id: update
+        env:
+          GOOGLE_OAUTH_JSON: ${{ secrets.GOOGLE_OAUTH_JSON }}
+          DRIVE_FOLDER_ID: ${{ secrets.DRIVE_FOLDER_ID }}
+        run: python3 -m automation.run stage --output dist
+      - name: Configure Pages
+        if: steps.update.outputs.changed == 'true'
+        uses: actions/configure-pages@v5
+      - name: Upload ONLY the sanitized website
+        if: steps.update.outputs.changed == 'true'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+          retention-days: 1
+      - name: Publish validated version
+        if: steps.update.outputs.changed == 'true'
+        id: deployment
+        uses: actions/deploy-pages@v4
+      - name: Commit private checkpoint only after publication succeeds
+        if: steps.update.outputs.changed == 'true' && steps.deployment.outcome == 'success'
+        env:
+          GOOGLE_OAUTH_JSON: ${{ secrets.GOOGLE_OAUTH_JSON }}
+          DRIVE_FOLDER_ID: ${{ secrets.DRIVE_FOLDER_ID }}
+        run: python3 -m automation.run finalize
+      - name: Maintain a date-only repository heartbeat every 28 days
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 -m automation.heartbeat
+          if [ -z "$(git status --porcelain -- .github/update-heartbeat.json)" ]; then
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add .github/update-heartbeat.json
+          git commit -m 'Maintain automation activity (date only)'
+          cat > "$RUNNER_TEMP/retirement-askpass" <<'ASKPASS'
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf '%s\n' 'x-access-token' ;;
+            *Password*) printf '%s\n' "$GITHUB_TOKEN" ;;
+          esac
+          ASKPASS
+          chmod 700 "$RUNNER_TEMP/retirement-askpass"
+          GIT_ASKPASS="$RUNNER_TEMP/retirement-askpass" GIT_TERMINAL_PROMPT=0 git push origin "HEAD:$GITHUB_REF_NAME"
