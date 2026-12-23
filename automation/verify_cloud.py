@@ -85,6 +85,10 @@ def verify():
 if __name__ == '__main__':
     try:
         verify()
-    except Exception:
-        print('CLOUD_ACCEPTANCE_FAILED: private details suppressed; previous live version retained.')
+    except Exception as error:
+        code = str(error)
+        if isinstance(error, InvalidInput) and code.isascii() and code.isupper() and code.replace('_', '').isalnum() and len(code) <= 80:
+            print('CLOUD_ACCEPTANCE_FAILED: ' + code)
+        else:
+            print('CLOUD_ACCEPTANCE_FAILED: ' + type(error).__name__)
         raise SystemExit(1)
