@@ -39,10 +39,20 @@ def ocr(raw):
 
         with Image.open(io.BytesIO(raw)) as source:
             image = source.convert("RGB")
-        w, h = image.size
+                w, h = image.size
+
+        # Normalize full iPhone screenshots.
+        if 0.44 <= w / h <= 0.49:
+            image = image.crop((
+                0,
+                round(h * 0.075),
+                w,
+                round(h * 0.85)
+            ))
+            w, h = image.size
+
         if not 0.57 <= w / h <= 0.64:
             raise InvalidInput("OCR_LAYOUT_NOT_RECOGNIZED")
-
         with tempfile.TemporaryDirectory(prefix="retirement-ocr-") as temp:
             path = Path(temp) / "crop.png"
 
