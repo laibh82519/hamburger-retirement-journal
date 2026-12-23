@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 from .core import InvalidInput, holding_changes, merge_progress, number, parse_holdings, public_holdings
 
-HOLDINGS_PROJECTION_VERSION = 2
+HOLDINGS_PROJECTION_VERSION = 3
 
 PUBLIC_FILES = ("index.html", "styles.css", "app.js", "data.mjs", ".nojekyll")
 
