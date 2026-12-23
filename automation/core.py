@@ -1,4 +1,4 @@
-"""Pure parsing and validation. Private quantities never enter public serializers."""
+"""Pure parsing and validation; only owner-approved holding fields are public."""
 import csv
 import io
 import re
@@ -13,8 +13,8 @@ class InvalidInput(ValueError):
 
 SUMMARY_NAMES = {"總預估損益", "總預估現值", "總融資金額", "合計", "小計", "總計"}
 SCHEMAS = {
-    "TW": {"required": {"股票名稱", "股數", "現值", "幣別", "交易別"}, "quantity": "股數", "currency": {"台幣", "新台幣", "TWD", "NTD"}},
-    "US": {"required": {"代號", "股票名稱", "目前庫存", "現值", "幣別", "市場"}, "quantity": "目前庫存", "currency": {"美元", "USD"}},
+    "TW": {"required": {"股票名稱", "股數", "現值", "幣別", "交易別", "預估損益", "報酬率"}, "quantity": "股數", "currency": {"台幣", "新台幣", "TWD", "NTD"}},
+    "US": {"required": {"代號", "股票名稱", "目前庫存", "現值", "幣別", "市場", "投資損益", "報酬率"}, "quantity": "目前庫存", "currency": {"美元", "USD"}},
 }
 
 
@@ -29,6 +29,17 @@ def number(value):
     if not result.is_finite() or abs(result) > Decimal("1000000000000"):
         raise InvalidInput("NUMBER_OUT_OF_RANGE")
     return result
+
+
+def broker_metric(value, percentage=False):
+    value = unicodedata.normalize("NFKC", str(value)).strip()
+    if value in ("", "—", "--", "N/A"):
+        return None
+    if percentage:
+        if not value.endswith("%"):
+            raise InvalidInput("INVALID_BROKER_RETURN")
+        value = value[:-1].strip()
+    return format(number(value), "f")
 
 
 def text(value, max_length=100):
@@ -84,7 +95,9 @@ def parse_holdings(raw, market, as_of, allow_empty=False):
                 raise InvalidInput("DUPLICATE_POSITION")
             observed.add(identity)
             if quantity > 0:
-                positions.append({"identity": identity, "symbol": symbol, "name": name, "quantity": str(quantity), "value": str(value)})
+                positions.append({"identity": identity, "symbol": symbol, "name": name, "quantity": format(quantity, "f"), "value": str(value),
+                                  "unrealizedPnl": broker_metric(row["預估損益" if market == "TW" else "投資損益"]),
+                                  "returnPct": broker_metric(row["報酬率"], percentage=True)})
     except csv.Error:
         raise InvalidInput("INVALID_CSV") from None
     if not positions and not allow_empty:
@@ -102,7 +115,8 @@ def parse_holdings(raw, market, as_of, allow_empty=False):
 def public_holdings(snapshot):
     total = sum((Decimal(p["value"]) for p in snapshot["positions"]), Decimal(0))
     return {"market": snapshot["market"], "asOf": snapshot["asOf"], "positions": [
-        {"symbol": p["symbol"], "name": p["name"], "weightPct": float((Decimal(p["value"]) / total * 100).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))}
+        {"symbol": p["symbol"], "name": p["name"], "quantity": p["quantity"],
+         "unrealizedPnl": p["unrealizedPnl"], "returnPct": p["returnPct"], "weightPct": float((Decimal(p["value"]) / total * 100).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))}
         for p in snapshot["positions"]
     ]}
 

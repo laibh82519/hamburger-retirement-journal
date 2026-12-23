@@ -62,3 +62,16 @@ test('JSON export shape round-trips losslessly and rejects changed target/versio
   assert.throws(() => parseJSON(JSON.stringify({ ...data, target: 100 })), /target/);
   assert.throws(() => parseJSON(JSON.stringify({ ...data, version: 2 })), /版本/);
 });
+
+const { formatHoldingDecimal } = await import('../data.mjs');
+test('holding numbers preserve fractional shares and broker decimal precision', () => {
+  assert.equal(formatHoldingDecimal('0.00000012'), '0.00000012');
+  assert.equal(formatHoldingDecimal('123456789012.345678'), '123,456,789,012.345678');
+  assert.equal(formatHoldingDecimal('-1234.50', true), '−1,234.50');
+  assert.equal(formatHoldingDecimal('6.78', true), '+6.78');
+});
+test('unknown holding values stay unknown and zero is not a loss', () => {
+  assert.equal(formatHoldingDecimal(null), '—');
+  assert.equal(formatHoldingDecimal(undefined), '—');
+  assert.equal(formatHoldingDecimal('-0.00', true), '0.00');
+});

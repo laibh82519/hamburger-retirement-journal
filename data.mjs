@@ -78,3 +78,14 @@ function parseCSV(text) {
 
 
 export { validateRows, mergeRows, parseJSON, parseCSV };
+
+// Format broker decimal strings without converting fractional shares to binary floats.
+export function formatHoldingDecimal(value, signed = false) {
+  if (typeof value !== 'string' || !/^[+-]?\d+(?:\.\d+)?$/.test(value)) return '—';
+  const negative = value.startsWith('-');
+  const unsigned = value.replace(/^[+-]/, '');
+  const [whole, fraction] = unsigned.split('.');
+  const nonzero = /[1-9]/.test(unsigned);
+  const sign = negative && nonzero ? '−' : signed && nonzero ? '+' : '';
+  return sign + whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (fraction ? '.' + fraction : '');
+}

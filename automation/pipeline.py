@@ -5,7 +5,9 @@ import json
 import shutil
 import uuid
 from pathlib import Path
-from .core import InvalidInput, holding_changes, merge_progress, parse_holdings, public_holdings
+from .core import InvalidInput, holding_changes, merge_progress, number, parse_holdings, public_holdings
+
+HOLDINGS_PROJECTION_VERSION = 2
 
 PUBLIC_FILES = ("index.html", "styles.css", "app.js", "data.mjs", ".nojekyll")
 
@@ -31,15 +33,17 @@ def candidate(active, sources, ocr_result, seed, allow_empty_markets=()):
         raise InvalidInput("MISSING_REQUIRED_SOURCE")
     old_sources = active["sources"] if active else {}
     changed = {key for key in sources if not old_sources.get(key) or old_sources[key]["hash"] != digest(sources[key]["raw"])}
-    if not changed:
+    refresh_projection = bool(active and active.get("holdingsProjectionVersion", 1) != HOLDINGS_PROJECTION_VERSION)
+    if not changed and not refresh_projection:
         return None
     holdings = copy.deepcopy(active["holdings"]) if active else {}
     changes = []
     for market in ("TW", "US"):
-        if market in changed:
+        if market in changed or refresh_projection:
             source = sources[market]
             snapshot = parse_holdings(source["raw"], market, source["asOf"], market in allow_empty_markets)
-            changes.append(holding_changes(holdings.get(market), snapshot))
+            if market in changed:
+                changes.append(holding_changes(holdings.get(market), snapshot))
             holdings[market] = snapshot
     history = copy.deepcopy(active["public"]["records"] if active else seed["records"])
     target = active["public"]["target"] if active else seed["target"]
@@ -56,12 +60,12 @@ def candidate(active, sources, ocr_result, seed, allow_empty_markets=()):
               "records": history, "countdown": countdown, "holdings": [public_holdings(holdings[m]) for m in ("TW", "US")],
               "cashPct": None, "changes": changes}
     validate_public(public)
-    return {"releaseId": release, "holdings": holdings, "public": public,
+    return {"releaseId": release, "holdingsProjectionVersion": HOLDINGS_PROJECTION_VERSION, "holdings": holdings, "public": public,
             "sources": {key: {"id": source.get("id"), "hash": digest(source["raw"]), "asOf": source["asOf"]} for key, source in sources.items()}}
 
 
 def validate_public(public):
-    """Allowlisted contract: no raw quantity, price, principal, file ID or account fields."""
+    """Allowlisted contract: only approved quantities, broker P/L and returns; no cost, value, IDs or accounts."""
     def exact(obj, keys):
         if not isinstance(obj, dict) or set(obj) != set(keys):
             raise InvalidInput("PUBLIC_SCHEMA_REJECTED")
@@ -75,7 +79,14 @@ def validate_public(public):
     for group in public["holdings"]:
         exact(group, ("market", "asOf", "positions"))
         for row in group["positions"]:
-            exact(row, ("symbol", "name", "weightPct"))
+            exact(row, ("symbol", "name", "weightPct", "quantity", "unrealizedPnl", "returnPct"))
+            if not isinstance(row["quantity"], str) or number(row["quantity"]) <= 0:
+                raise InvalidInput("PUBLIC_SCHEMA_REJECTED")
+            for field in ("unrealizedPnl", "returnPct"):
+                if row[field] is not None:
+                    if not isinstance(row[field], str):
+                        raise InvalidInput("PUBLIC_SCHEMA_REJECTED")
+                    number(row[field])
     for group in public["changes"]:
         exact(group, ("market", "from", "to", "status", "events"))
         for row in group["events"]:

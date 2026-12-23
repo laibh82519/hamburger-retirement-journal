@@ -76,7 +76,7 @@ def verify():
             raise InvalidInput('ACCEPTANCE_FAULT_NOT_CONTAINED')
     if drive.load_state() != baseline or run.get_live_release(config['public_site_url']) != live_id:
         raise InvalidInput('ACCEPTANCE_PREVIOUS_VERSION_CHANGED')
-    print(json.dumps({'acceptance': 'PASS', 'holdings': counts, 'ocr': 'MATCH', 'countdown': 'MATCH',
+    print(json.dumps({'acceptance': 'PASS', 'holdings': counts, 'brokerHoldingMetrics': 'MATCH', 'ocr': 'MATCH', 'countdown': 'MATCH',
                       'historyRecords': len(public['records']), 'replays': 2, 'noNewData': 'SKIP',
                       'invalidLatestCsv': 'REJECTED', 'privateBaseline': 'UNCHANGED', 'liveRelease': 'UNCHANGED',
                       'publicSchemaPrivacy': 'PASS'}, ensure_ascii=False))

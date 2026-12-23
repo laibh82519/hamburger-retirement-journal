@@ -5,7 +5,7 @@
 ## 現況
 
 - 獨立儲存庫：<https://github.com/laibh82519/hamburger-retirement-journal>。
-- Google Drive 正式自用授權與 GitHub Secrets 已完成；免費標準 Intel macOS 執行器的 46 項雲端測試與 OCR 編譯通過。
+- Google Drive 正式自用授權與 GitHub Secrets 已完成；免費標準 Intel macOS 執行器的 初版 46 項雲端測試與 OCR 編譯通過。
 - 正式網站：<https://laibh82519.github.io/hamburger-retirement-journal/>。完整雲端發布、重複執行與錯誤保留驗收已通過；每天台灣 07:00 自動更新（GitHub 可能延遲）。
 - 原 Sites 網站：<https://hamburger-slow-freedom.boundlesscompass16.chatgpt.site>。
 - [測試結果與判讀範圍](docs/TEST_RESULTS.md)、[自動更新設定](docs/AUTOMATION_SETUP.md)、[資料使用說明](docs/PRIVACY.md)。
@@ -14,7 +14,7 @@
 
 `automation/` 使用 Python 標準函式庫與 Apple Vision OCR。分別解析台美股庫存 CSV，與上次有效快照比對；從截圖擷取倒數、投資天數、月初提領報酬、目標與達成率並交叉核對。沒有模型 API 呼叫或付費 OCR。
 
-公開內容只含標的名稱／代號、各市場內占比與已核定退休資料；原始檔、股數、成本、市值、帳號及授權資料不進入部署套件。私人基準保存於 Google appDataFolder，僅在新版本成功發布後前移；最近交易變化覆寫，不累積永久交易流水。退休歷史完整保存，不回推或捏造歷史。
+公開內容包含標的名稱／代號、股數、券商 CSV 的未實現損益與報酬率、各市場內占比及已核定退休資料。擁有者已確認公開新增三欄，並接受可能反推出本金。原始檔、成本、市值、帳號及授權資料不進入部署套件。私人基準保存於 Google appDataFolder，僅在新版本成功發布後前移；最近交易變化覆寫，不累積永久交易流水。退休歷史完整保存，不回推或捏造歷史。
 
 目前只有一組真實持股快照，故首次異動為零；第一筆真實退休紀錄為第 424 天、41,434 元、目標 50,000 元、82.9%。最新截圖可讀出 2 個月 20 天。現金餘額與跨市場換算資料未提供，因此不自行推算。
 

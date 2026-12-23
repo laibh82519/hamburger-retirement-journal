@@ -22,9 +22,9 @@ def csv_bytes(market="US", positions=None, summary=False):
         positions = [("AAA", "Example A", "10", "100"), ("BBB", "Example B", "20", "200")]
     out = io.StringIO()
     writer = csv.writer(out)
-    writer.writerow(["代號", "股票名稱", "目前庫存", "現值", "幣別", "市場", "庫存成本"] if market == "US" else ["股票名稱", "股數", "現值", "幣別", "交易別", "付出成本"])
+    writer.writerow(["代號", "股票名稱", "目前庫存", "現值", "幣別", "市場", "庫存成本", "投資損益", "報酬率"] if market == "US" else ["股票名稱", "股數", "現值", "幣別", "交易別", "付出成本", "預估損益", "報酬率"])
     for symbol, name, qty, value in positions:
-        writer.writerow([symbol, name, qty, value, "美元", "美國", "PRIVATE_COST_CANARY"] if market == "US" else [name, qty, value, "台幣", "現股", "PRIVATE_COST_CANARY"])
+        writer.writerow([symbol, name, qty, value, "美元", "美國", "PRIVATE_COST_CANARY", "12.34", "6.78%"] if market == "US" else [name, qty, value, "台幣", "現股", "PRIVATE_COST_CANARY", "-23", "-1.25%"])
     if summary:
         writer.writerow(["總預估現值", str(sum(float(p[3]) for p in positions))])
         writer.writerow(["總融資金額", "0"])
@@ -79,12 +79,51 @@ class HoldingsTests(unittest.TestCase):
         with self.assertRaises(InvalidInput): parse_holdings(raw, "TW", "2026-12-22")
         with self.assertRaises(InvalidInput): parse_holdings(csv_bytes("TW").decode("utf-8-sig").replace("現股", "融資").encode(), "TW", "2026-12-22")
 
-    def test_only_public_market_relative_weight_is_serialized(self):
+    def test_only_owner_approved_holding_fields_are_serialized(self):
         public = public_holdings(parse_holdings(csv_bytes(), "US", "2026-12-22"))
         self.assertEqual(public["positions"][0]["weightPct"], 33.3)
+        self.assertEqual(public["positions"][0]["quantity"], "10")
+        self.assertEqual(public["positions"][0]["unrealizedPnl"], "12.34")
+        self.assertEqual(public["positions"][0]["returnPct"], "6.78")
         content = json.dumps(public)
-        for private in ("quantity", "value", "庫存成本", "PRIVATE_COST_CANARY"):
+        for private in ("value", "庫存成本", "PRIVATE_COST_CANARY"):
             self.assertNotIn(private, content)
+
+
+class HoldingMetricsTests(unittest.TestCase):
+    def test_broker_fields_are_used_without_recalculating_performance(self):
+        tw = public_holdings(parse_holdings(csv_bytes("TW"), "TW", "2026-12-22"))["positions"][0]
+        self.assertEqual((tw["unrealizedPnl"], tw["returnPct"]), ("-23", "-1.25"))
+        raw = csv_bytes(positions=[("AAA", "A", "0.00000012", "1")])
+        us = public_holdings(parse_holdings(raw, "US", "2026-12-22"))["positions"][0]
+        self.assertEqual(us["quantity"], "0.00000012")
+        self.assertEqual(us["unrealizedPnl"], "12.34")
+
+    def test_missing_metrics_stay_unknown_and_invalid_return_is_rejected(self):
+        raw = csv_bytes().replace(b"12.34,6.78%", b"--,--")
+        result = public_holdings(parse_holdings(raw, "US", "2026-12-22"))["positions"][0]
+        self.assertIsNone(result["unrealizedPnl"])
+        self.assertIsNone(result["returnPct"])
+        with self.assertRaises(InvalidInput):
+            parse_holdings(csv_bytes().replace(b"6.78%", b"6.78"), "US", "2026-12-22")
+
+    def test_projection_upgrade_preserves_trade_batch_and_retirement_history(self):
+        old = first_candidate()
+        old.pop("holdingsProjectionVersion")
+        for market in old["holdings"].values():
+            for position in market["positions"]:
+                position.pop("unrealizedPnl")
+                position.pop("returnPct")
+        old["public"]["changes"][0]["status"] = "compared"
+        old["public"]["changes"][0]["events"] = [{"symbol": "AAA", "name": "A", "kind": "加碼"}]
+        original = copy.deepcopy(old)
+        upgraded = candidate(old, sources(), None, SEED)
+        self.assertEqual(upgraded["public"]["records"], old["public"]["records"])
+        self.assertEqual(upgraded["public"]["changes"], old["public"]["changes"])
+        self.assertEqual(upgraded["public"]["countdown"], old["public"]["countdown"])
+        self.assertEqual(upgraded["holdingsProjectionVersion"], 2)
+        self.assertIsNone(candidate(upgraded, sources(), None, SEED))
+        self.assertEqual(old, original)
 
 
 class ChangeTests(unittest.TestCase):
@@ -210,12 +249,12 @@ class PipelineTests(unittest.TestCase):
             files = {str(p.relative_to(output)) for p in output.rglob("*") if p.is_file()}
             self.assertEqual(files, {"index.html", "styles.css", "app.js", "data.mjs", ".nojekyll", "data/live.json", "data/records.json"})
             combined = "\n".join(p.read_text() for p in output.rglob("*") if p.is_file())
-            for private in ("PRIVATE_COST_CANARY", "private-tw-file", '"quantity"', '"value"', "original-record.png"):
+            for private in ("PRIVATE_COST_CANARY", "private-tw-file", '"value"', "original-record.png"):
                 self.assertNotIn(private, combined)
 
     def test_public_extra_field_is_rejected(self):
         public = first_candidate()["public"]
-        public["holdings"][0]["positions"][0]["quantity"] = "SECRET"
+        public["holdings"][0]["positions"][0]["cost"] = "SECRET"
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaises(InvalidInput): build_public(ROOT, Path(temp) / "dist", public)
 
