@@ -6,6 +6,11 @@ name: Validated daily investment update
 #     - cron: '0 23 * * *'  # 07:00 Asia/Taipei, UTC+8; GitHub may start late.
 on:
   workflow_dispatch:
+    inputs:
+      acceptance:
+        description: Run real-data replay and failure-preservation acceptance
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -66,6 +71,12 @@ jobs:
           GOOGLE_OAUTH_JSON: ${{ secrets.GOOGLE_OAUTH_JSON }}
           DRIVE_FOLDER_ID: ${{ secrets.DRIVE_FOLDER_ID }}
         run: python3 -m automation.run finalize
+      - name: Verify real cloud data, duplicate skips and rejected-input preservation
+        if: github.event_name == 'workflow_dispatch' && inputs.acceptance
+        env:
+          GOOGLE_OAUTH_JSON: ${{ secrets.GOOGLE_OAUTH_JSON }}
+          DRIVE_FOLDER_ID: ${{ secrets.DRIVE_FOLDER_ID }}
+        run: python3 -m automation.verify_cloud
       - name: Maintain a date-only repository heartbeat every 28 days
         continue-on-error: true
         env:
