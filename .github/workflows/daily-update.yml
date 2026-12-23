@@ -53,6 +53,7 @@ jobs:
         env:
           GOOGLE_OAUTH_JSON: ${{ secrets.GOOGLE_OAUTH_JSON }}
           DRIVE_FOLDER_ID: ${{ secrets.DRIVE_FOLDER_ID }}
+          FORCE_PUBLISH: ${{ inputs.force_publish }}
         run: python3 -m automation.run stage --output dist
       - name: Configure Pages
         if: steps.update.outputs.changed == 'true'
