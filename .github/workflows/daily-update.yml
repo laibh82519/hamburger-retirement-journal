@@ -48,6 +48,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y tesseract-ocr tesseract-ocr-chi-tra tesseract-ocr-eng
+          python3 -m pip install Pillow
       - name: Validate deterministic update logic
         run: python3 -m unittest discover -s tests -p 'test_*.py' -v
       - name: Validate browser data contract
