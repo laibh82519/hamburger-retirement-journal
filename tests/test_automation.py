@@ -220,7 +220,7 @@ def linux_ocr_available():
         return False
 
 
-def render_progress_screenshot(graph_text="目標$50,000", graph_size=18, graph_fill=(18, 18, 18), include_graph_target=True):
+def render_progress_screenshot(graph_text="目標$50,000", graph_size=18, graph_fill=(18, 18, 18), include_graph_target=True, dark_chart=False, image_format="PNG", quality=95):
     from PIL import Image, ImageDraw, ImageFont
     width, height = 1170, 1950
     image = Image.new("RGB", (width, height), (18, 18, 18))
@@ -246,12 +246,17 @@ def render_progress_screenshot(graph_text="目標$50,000", graph_size=18, graph_
     draw_centered((.605, .60, .95, .677), "41,434", (255, 255, 255), 64, True)
     draw_centered((.625, .68, .97, .72), "達成進度 82.9%", (236, 196, 78), 34, True)
     if include_graph_target:
-        draw.rectangle([int(.12 * width), int(.758 * height), int(.35 * width), int(.792 * height)], fill=(232, 232, 226))
-        draw_centered((.132, .763, .337, .787), graph_text, graph_fill, graph_size)
+        if dark_chart:
+            draw.rectangle([int(.12 * width), int(.758 * height), int(.35 * width), int(.792 * height)], fill=(22, 20, 28))
+            draw.line([(int(.12 * width), int(.775 * height)), (int(.35 * width), int(.775 * height))], fill=(190, 190, 190), width=1)
+            draw_centered((.132, .763, .337, .787), graph_text, graph_fill if graph_fill != (18, 18, 18) else (220, 220, 220), graph_size)
+        else:
+            draw.rectangle([int(.12 * width), int(.758 * height), int(.35 * width), int(.792 * height)], fill=(232, 232, 226))
+            draw_centered((.132, .763, .337, .787), graph_text, graph_fill, graph_size)
     draw_centered((.78, .755, .94, .788), "$41,434", (255, 255, 255), 26)
     draw_centered((.78, .785, .94, .815), "第424天", (230, 230, 230), 24)
     output = io.BytesIO()
-    image.save(output, format="PNG")
+    image.save(output, format=image_format, quality=quality)
     return output.getvalue()
 
 
@@ -271,6 +276,14 @@ class LinuxOCRTests(unittest.TestCase):
             run.ocr(render_progress_screenshot(graph_text="目標$40,000"))
         with self.assertRaisesRegex(InvalidInput, "OCR_TARGET_NOT_CORROBORATED"):
             run.ocr(render_progress_screenshot(include_graph_target=False))
+
+    def test_dark_chart_target_line_is_corroborated_without_relaxing_the_guard(self):
+        result = run.ocr(render_progress_screenshot(dark_chart=True))
+        self.assertEqual(result["target"], 50000)
+        jpeg = run.ocr(render_progress_screenshot(dark_chart=True, image_format="JPEG", quality=95))
+        self.assertEqual(jpeg["target"], 50000)
+        with self.assertRaisesRegex(InvalidInput, "OCR_TARGET_NOT_CORROBORATED"):
+            run.ocr(render_progress_screenshot(dark_chart=True, graph_text="目標$40,000"))
 
 
 class PipelineTests(unittest.TestCase):

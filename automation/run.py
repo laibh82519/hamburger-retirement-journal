@@ -72,6 +72,26 @@ def corroborate_graph_target(label_text, amount_text, expected_target):
     return expected_target
 
 
+def suppress_chart_rule(crop):
+    """Remove a thin chart rule that crosses the target label, keeping glyph strokes."""
+    gray = crop.convert("L")
+    width, height = gray.size
+    source = gray.load()
+    medians = [sorted(source[x, y] for x in range(width))[width // 2] for y in range(height)]
+    background = sorted(medians)[height // 2]
+    cleaned = gray.copy()
+    dest = cleaned.load()
+    for y in range(2, height - 2):
+        nearby = (medians[y - 2] + medians[y + 2]) / 2
+        if abs(medians[y] - nearby) < 40:
+            continue
+        for x in range(width):
+            above, below = source[x, y - 1], source[x, y + 1]
+            if abs(above - background) < 35 and abs(below - background) < 35:
+                dest[x, y] = (above + below) // 2
+    return cleaned.convert("RGB")
+
+
 def ocr(raw):
     if sys.platform.startswith("linux"):
         import csv
@@ -138,26 +158,27 @@ def ocr(raw):
             def read_graph_target(box, expected_target):
                 crop = crop_box(box)
                 last_error = None
-                for invert in (None, False, True):
-                    prepared = prepare_graph_target(crop, invert=invert)
-                    for psm in ("7", "6"):
-                        try:
-                            label_words = tesseract_words(prepared, "chi_tra+eng", psm=psm)
-                            amount_words = tesseract_words(prepared, "eng", "0123456789,$", psm=psm)
-                        except subprocess.SubprocessError:
-                            continue
-                        if not label_words and not amount_words:
-                            continue
-                        label_text = " ".join(r["text"] for r in label_words)
-                        amount_text = " ".join(r["text"] for r in amount_words)
-                        try:
-                            amount = corroborate_graph_target(label_text, amount_text, expected_target)
-                        except InvalidInput as error:
-                            last_error = error
-                            continue
-                        confs = [float(r["conf"]) for r in (label_words + amount_words)]
-                        confidence = (min(confs) / 100) if confs else 0.5
-                        return f"目標${amount:,}", max(confidence, 0.25)
+                for candidate in (crop, suppress_chart_rule(crop)):
+                    for invert in (None, False, True):
+                        prepared = prepare_graph_target(candidate, invert=invert)
+                        for psm in ("7", "6"):
+                            try:
+                                label_words = tesseract_words(prepared, "chi_tra+eng", psm=psm)
+                                amount_words = tesseract_words(prepared, "eng", "0123456789,$", psm=psm)
+                            except subprocess.SubprocessError:
+                                continue
+                            if not label_words and not amount_words:
+                                continue
+                            label_text = " ".join(r["text"] for r in label_words)
+                            amount_text = " ".join(r["text"] for r in amount_words)
+                            try:
+                                amount = corroborate_graph_target(label_text, amount_text, expected_target)
+                            except InvalidInput as error:
+                                last_error = error
+                                continue
+                            confs = [float(r["conf"]) for r in (label_words + amount_words)]
+                            confidence = (min(confs) / 100) if confs else 0.5
+                            return f"目標${amount:,}", max(confidence, 0.25)
                 raise last_error or InvalidInput("OCR_TARGET_NOT_CORROBORATED")
 
             rows = []
