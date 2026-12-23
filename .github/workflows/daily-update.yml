@@ -1,10 +1,9 @@
 name: Validated daily investment update
 
-# Deliberately manual-only until the user has reviewed test results.
-# After approval, enable these two lines below `on:`:
-#   schedule:
-#     - cron: '0 23 * * *'  # 07:00 Asia/Taipei, UTC+8; GitHub may start late.
+# Enabled after real-data cloud deployment, replay, failure and privacy acceptance.
 on:
+  schedule:
+    - cron: '0 23 * * *'  # 07:00 Asia/Taipei, UTC+8; GitHub may start late.
   workflow_dispatch:
     inputs:
       acceptance:
@@ -98,4 +97,7 @@ jobs:
           esac
           ASKPASS
           chmod 700 "$RUNNER_TEMP/retirement-askpass"
-          GIT_ASKPASS="$RUNNER_TEMP/retirement-askpass" GIT_TERMINAL_PROMPT=0 git push origin "HEAD:$GITHUB_REF_NAME"
+          export GIT_ASKPASS="$RUNNER_TEMP/retirement-askpass" GIT_TERMINAL_PROMPT=0
+          git fetch origin "$GITHUB_REF_NAME"
+          git rebase FETCH_HEAD
+          git push origin "HEAD:$GITHUB_REF_NAME"

@@ -1,6 +1,6 @@
 # 每日更新的設定與維護
 
-目前狀態：已完成本機實作與測試，**尚未公開新資料，也未啟用排程**。完整結果見 [TEST_RESULTS.md](TEST_RESULTS.md)。正式步驟等待使用者確認測試結果。
+目前狀態：使用者已核准；Google 正式自用授權、Secrets、GitHub Pages 及真實雲端驗收均已完成。每日台灣 07:00 排程已啟用，結果見 [TEST_RESULTS.md](TEST_RESULTS.md)。
 
 ## 資料流
 
@@ -19,23 +19,23 @@
 
 只有待發布版本的 releaseId 與實際公開版本一致時，才將其提升為有效基準。若雲端部署完成但 checkpoint 寫入暫時失敗，下次會依公開 releaseId 恢復。若私人狀態遺失但網站已存在，系統拒絕自行重建基準，避免錯誤交易。
 
-## 使用者確認後的一次性設定
+## 已完成的一次性設定與重建參考
 
 1. 建立新的公開 GitHub 儲存庫，與 Kronos 完全分開。先以 `python3 -m automation.prepare_repo --output .private/github-source` 產生來源白名單；只推送此目錄，**不要直接 git add 整個工作資料夾**。其中不含原始 CSV、截圖、私人 checkpoint、實際持股資料或憑證。
 2. 在 Google Cloud 建立供自己使用的 OAuth Desktop client，啟用 Drive API，使用 `drive.readonly` 與 `drive.appdata` 兩種 scope。不開啟付費方案或額外用量。下載的 client JSON 放 `.private/`。
 3. 執行 `python3 -m automation.authorize_google --client .private/client-secret.json`。在 Google 授權畫面自行核對及授權；輸出寫入 `.private/google-oauth.json`，不會輸出 refresh token 至終端或聊天。
 4. OAuth consent 若是 External／Testing，Drive refresh token 通常僅有效 7 天。正式自用時需先完成適用的 production 設定，不使用每週失效的測試 token。[Google OAuth 有效期限](https://developers.google.com/identity/protocols/oauth2#expiration)
 5. 設定 GitHub Secrets：`GOOGLE_OAUTH_JSON`（上一個私人 JSON 檔的內容）與 `DRIVE_FOLDER_ID`（已核對的私人資料夾 ID）。資料夾 ID 已留在本機 `.private/cloud-config.json`，不放公開原始碼或聊天。
-6. 設定 repository variables：`PUBLIC_SITE_URL` 為實際 Pages 網址、`STATE_NAMESPACE` 為獨立名稱。`PUBLICATION_APPROVED` 暫時維持未設定／false。
+6. 設定 repository variables：`PUBLIC_SITE_URL` 為實際 Pages 網址、`STATE_NAMESPACE` 為獨立名稱。目前 `PUBLICATION_APPROVED=true`，已獲擁有者明確核准。
 7. 設定 Pages source 為 GitHub Actions；先手動執行不讀私人資料的 `Test without private data`。現有 Sites 網站維持原狀。
 8. 使用者確認公開欄位後，才將 `PUBLICATION_APPROVED` 設為 `true`，手動執行一次受控更新、核對公開內容與 checkpoint。保持 schedule 尚未啟用，直到這次測試也確認成功。
-9. 最後啟用 `daily-update.yml` 註解中的 `schedule`，時間 `0 23 * * *`（台灣 07:00）。GitHub 可能延遲啟動。檔案每天放入私人 Drive，Mac 不需開機。
+9. 最後啟用 `daily-update.yml` 的 `schedule`，時間 `0 23 * * *`（台灣 07:00）。GitHub 可能延遲啟動。檔案每天放入私人 Drive，Mac 不需開機。
 
 ## 工作流程限制
 
 工作只允許 default branch 與公開儲存庫執行；使用免費標準 `macos-26-intel`，不使用 self-hosted 或 Larger runner，也不呼叫 Codex／ChatGPT。GitHub Pages 的 artifact 只包含明確白名單內容，保留 1 天；沒有私人 artifact 或 cache。免費帳戶的儲存額度與其他儲存庫共用，啟用前應確認可用額度並將付費支出限制維持為零。[GitHub 計費](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
 
-每 28 天最多一次的 date-only Git 提交僅維護排程活動，不包含財務內容、不重新發布網站。它需要這個獨立儲存庫的 `contents: write`。維護提交失敗不改變已驗證的公開資料；應檢查排程是否接近 60 天無儲存庫活動的限制。
+每 28 天最多一次的 date-only Git 提交僅維護排程活動，不包含財務內容、不重新發布網站。它需要這個獨立儲存庫的 `contents: write`。維護提交前會先同步主分支再 rebase，避免開發提交造成非快轉拒絕。維護提交失敗不改變已驗證的公開資料；應檢查排程是否接近 60 天無儲存庫活動的限制。
 
 ## 本機指令
 

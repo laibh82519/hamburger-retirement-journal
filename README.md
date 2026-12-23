@@ -4,10 +4,11 @@
 
 ## 現況
 
-- 現有公開網站：<https://hamburger-slow-freedom.boundlesscompass16.chatgpt.site>，仍是先前核定的 Sites 版本。
-- 新版真實資料測試預覽：<http://localhost:4174>，僅本機；尚未公開或啟用排程。
-- [測試結果與待確認事項](docs/TEST_RESULTS.md)
-- [Google Drive／GitHub Pages 自動更新設定](docs/AUTOMATION_SETUP.md)
+- 獨立儲存庫：<https://github.com/laibh82519/hamburger-retirement-journal>。
+- Google Drive 正式自用授權與 GitHub Secrets 已完成；免費標準 Intel macOS 執行器的 46 項雲端測試與 OCR 編譯通過。
+- 正式網站：<https://laibh82519.github.io/hamburger-retirement-journal/>。完整雲端發布、重複執行與錯誤保留驗收已通過；每天台灣 07:00 自動更新（GitHub 可能延遲）。
+- 原 Sites 網站：<https://hamburger-slow-freedom.boundlesscompass16.chatgpt.site>。
+- [測試結果與判讀範圍](docs/TEST_RESULTS.md)、[自動更新設定](docs/AUTOMATION_SETUP.md)、[資料使用說明](docs/PRIVACY.md)。
 
 ## 新版資料更新
 
@@ -32,7 +33,7 @@ python3 -m http.server 4174 --bind 127.0.0.1 --directory .private/preview
 
 ## 部署界線
 
-目前 `.github/workflows/daily-update.yml` 只有手動觸發，schedule 是註解，發布另有 `PUBLICATION_APPROVED` 開關。待使用者確認測試後，才建立獨立 GitHub 儲存庫、設定私人授權、進行受控雲端試跑、公開資料及啟用排程。
+`.github/workflows/daily-update.yml` 已啟用 UTC `0 23 * * *`（台灣 07:00），另可手動觸發。發布需要 `PUBLICATION_APPROVED=true`，且只允許此公開儲存庫的主分支。手動勾選 acceptance 可重新驗證真實資料、無新資料跳過與錯誤保留。
 
 用 `python3 -m automation.prepare_repo --output .private/github-source` 產生適合新 GitHub 儲存庫的來源白名單，不要推送整個工作資料夾。現有 Sites 的部署副本仍位於 `sites/hamburger-slow-freedom/`，本次未推送或部署該副本。
 

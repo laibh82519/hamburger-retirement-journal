@@ -237,10 +237,12 @@ class PipelineTests(unittest.TestCase):
             with self.assertRaises(InvalidInput): run.stage_cloud(Path(temp) / "dist")
         self.assertEqual(drive.writes, [])
 
-    def test_schedule_and_publication_are_not_enabled_in_source(self):
+    def test_schedule_is_fixed_and_publication_is_explicitly_gated(self):
         workflow = (ROOT / ".github/workflows/daily-update.yml").read_text()
         active_lines = "\n".join(line for line in workflow.splitlines() if not line.lstrip().startswith("#"))
-        self.assertNotIn("schedule:", active_lines)
+        if "schedule:" in active_lines:
+            self.assertEqual(active_lines.count("cron:"), 1)
+            self.assertIn("cron: '0 23 * * *'", active_lines)
         self.assertIn("PUBLICATION_APPROVED == 'true'", active_lines)
         self.assertIn("path: dist", active_lines)
         self.assertNotIn("path: .private", active_lines)
