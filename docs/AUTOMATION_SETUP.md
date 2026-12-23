@@ -33,7 +33,7 @@
 
 ## 工作流程限制
 
-工作只允許 default branch 與公開儲存庫執行；使用免費標準 `macos-26-intel`，不使用 self-hosted 或 Larger runner，也不呼叫 Codex／ChatGPT。GitHub Pages 的 artifact 只包含明確白名單內容，保留 1 天；沒有私人 artifact 或 cache。免費帳戶的儲存額度與其他儲存庫共用，啟用前應確認可用額度並將付費支出限制維持為零。[GitHub 計費](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
+工作只允許 default branch 與公開儲存庫執行；預設使用免費標準 `macos-26-intel`，手動執行可選 `macos-15-intel` 作為容量不足時的備援；選項只允許這兩種免費標準執行器，不使用 self-hosted 或 Larger runner，也不呼叫 Codex／ChatGPT。GitHub Pages 的 artifact 只包含明確白名單內容，保留 1 天；沒有私人 artifact 或 cache。免費帳戶的儲存額度與其他儲存庫共用，啟用前應確認可用額度並將付費支出限制維持為零。[GitHub 計費](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
 
 每 28 天最多一次的 date-only Git 提交僅維護排程活動，不包含財務內容、不重新發布網站。它需要這個獨立儲存庫的 `contents: write`。維護提交前會先同步主分支再 rebase，避免開發提交造成非快轉拒絕。維護提交失敗不改變已驗證的公開資料；應檢查排程是否接近 60 天無儲存庫活動的限制。
 
