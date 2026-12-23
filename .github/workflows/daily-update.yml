@@ -9,6 +9,10 @@ on:
         description: Run cloud acceptance
         type: boolean
         default: false
+      force_publish:
+        description: Force publish
+        type: boolean
+        default: false
 
 permissions:
   contents: read
