@@ -41,28 +41,54 @@ def ocr(raw):
             image = source.convert("RGB")
         w, h = image.size
 
-        # Normalize full iPhone screenshots.
-        if 0.44 <= w / h <= 0.49:
-            image = image.crop((
-                0,
-                round(h * 0.075),
-                w,
-                round(h * 0.85)
-            ))
-            w, h = image.size
-
-        if not 0.57 <= w / h <= 0.64:
+        # Separate layouts: preserve cropped screenshots and read full-phone
+        # screenshots directly, without guessing a crop offset.
+        ratio = w / h
+        full_phone = 0.44 <= ratio <= 0.49
+        if full_phone:
+            boxes = {
+                "title": (.22, .201, .78, .233),
+                "amount_label": (.035, .510, .35, .540),
+                "countdown": (.24, .248, .75, .320),
+                "monthly_label": (.055, .463, .164, .497),
+                "monthly_target": (.167, .462, .43, .497),
+                "chart_target": (.126, .670, .320, .689),
+                "chart_target_label": (.126, .670, .191, .689),
+                "chart_target_label_inner": (.127, .672, .191, .688),
+                "chart_target_value": (.190, .670, .320, .689),
+                "amount": (.605, .550, .95, .603),
+                "chart_amount": (.835, .675, .978, .695),
+                "percent": (.65, .607, .967, .636),
+                "day": (.838, .695, .980, .711),
+            }
+        elif 0.57 <= ratio <= 0.64:
+            boxes = {
+                "title": (.22, .17, .78, .225),
+                "amount_label": (.025, .55, .35, .59),
+                "countdown": (.17, .23, .83, .34),
+                "monthly_label": (.045, .485, .16, .54),
+                "monthly_target": (.165, .485, .43, .54),
+                "chart_target": (.132, .763, .337, .787),
+                "chart_target_label": (.140, .763, .204, .787),
+                "chart_target_label_inner": (.141, .765, .203, .785),
+                "chart_target_value": (.200, .759, .337, .791),
+                "amount": (.605, .60, .95, .677),
+                "chart_amount": (.78, .755, .94, .788),
+                "percent": (.625, .68, .97, .72),
+                "day": (.78, .785, .94, .815),
+            }
+        else:
             raise InvalidInput("OCR_LAYOUT_NOT_RECOGNIZED")
         with tempfile.TemporaryDirectory(prefix="retirement-ocr-") as temp:
             path = Path(temp) / "crop.png"
 
-            def read(box, mode, lang="chi_tra+eng", chars=None, *, scale=3, black_threshold=100, resample=None):
+            def read(box, mode, lang="chi_tra+eng", chars=None, *, scale=3, black_threshold=100, white_threshold=175, resample=None):
                 crop = image.crop(tuple(round(v * (w if i % 2 == 0 else h))
                                         for i, v in enumerate(box)))
                 def ink(p):
                     r, g, b = p
                     if mode == "white":
-                        return min(p) > 175
+                        return min(p) > white_threshold
                     if mode == "yellow":
                         return r > 175 and g > 125 and b < 155
                     if mode == "black":
@@ -91,19 +117,23 @@ def ocr(raw):
                 rows.append({"text": text, "confidence": confidence, "x": box[0],
                              "y": box[1], "width": box[2] - box[0], "height": box[3] - box[1]})
 
-            box = (.22, .17, .78, .225)
+            box = boxes["title"]
             add(box, read(box, "white"))
-            box = (.025, .55, .35, .59)
-            add(box, read(box, "white"))
-            box = (.17, .23, .83, .34)
+            box = boxes["amount_label"]
+            if full_phone:
+                add(box, read(box, "white", "chi_tra", scale=2, white_threshold=130,
+                              resample=Image.Resampling.LANCZOS))
+            else:
+                add(box, read(box, "white"))
+            box = boxes["countdown"]
             count, conf = read(box, "white", "eng", "0123456789 ")
             if not re.fullmatch(r"\d+\s+\d+", count):
                 raise InvalidInput("OCR_COUNTDOWN_MISSING")
             months, days = count.split()
             add(box, (months + "月" + days + "日", conf))
 
-            label = read((.045, .485, .16, .54), "white")
-            box = (.165, .485, .43, .54)
+            label = read(boxes["monthly_label"], "white")
+            box = boxes["monthly_target"]
             target, conf = read(box, "yellow", "eng", "0123456789,$")
             if label[0].replace(" ", "") != "每月" or not re.fullmatch(r"\$\d[\d,]*", target):
                 raise InvalidInput("OCR_TARGET_INVALID")
@@ -111,9 +141,9 @@ def ocr(raw):
             # The chart repeats the target in a separate yellow label.
             # Mixed Chinese/English OCR can confuse commas or currency symbols.
             # Read the chart amount independently, twice, without using the top amount.
-            graph_box = (.132, .763, .337, .787)
-            label_box = (.132, .759, .207, .791)
-            value_box = (.200, .759, .337, .791)
+            graph_box = boxes["chart_target"]
+            label_box = boxes["chart_target_label"]
+            value_box = boxes["chart_target_value"]
 
             def optional_read(*args, **kwargs):
                 try:
@@ -128,7 +158,10 @@ def ocr(raw):
             label_conf = combined_conf if combined.startswith("目標") else 0.0
             if label_conf < .25:
                 # Recognize the actual Chinese label, not a fabricated label.
-                for label_region in (label_box, (.132, .763, .204, .787)):
+                label_regions = [label_box, boxes["chart_target_label_inner"]]
+                if not full_phone:
+                    label_regions.extend([(.132, .759, .207, .791), (.132, .763, .204, .787)])
+                for label_region in label_regions:
                     observed, observed_conf = optional_read(
                         label_region, "black", "chi_tra", scale=5,
                         black_threshold=130, resample=Image.Resampling.LANCZOS)
@@ -164,20 +197,24 @@ def ocr(raw):
             add(graph_box, ("目標$" + str(chart_values[0]),
                             min(label_conf, *chart_confidences)))
 
-            box = (.605, .60, .95, .677)
+            box = boxes["amount"]
             amount, conf = read(box, "white", "eng", "0123456789,")
             if not re.fullmatch(r"\d{1,3}(?:,\d{3})*|\d+", amount):
                 raise InvalidInput("OCR_AMOUNT_INVALID")
             add(box, ("$" + amount, conf))
-            box = (.78, .755, .94, .788)
+            box = boxes["chart_amount"]
             graph_amount = read(box, "white", "eng", "0123456789,$")
             if not re.fullmatch(r"\$\d[\d,]*", graph_amount[0]):
                 raise InvalidInput("OCR_AMOUNT_NOT_CORROBORATED")
             add(box, graph_amount)
-            box = (.625, .68, .97, .72)
+            box = boxes["percent"]
             add(box, read(box, "bright"))
-            box = (.78, .785, .94, .815)
-            add(box, read(box, "bright"))
+            box = boxes["day"]
+            if full_phone:
+                add(box, read(box, "white", "chi_tra+eng", scale=5,
+                              resample=Image.Resampling.LANCZOS))
+            else:
+                add(box, read(box, "bright"))
             return parse_ocr(rows)
 
     with tempfile.TemporaryDirectory(prefix="retirement-ocr-") as temp:
@@ -316,4 +353,3 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
