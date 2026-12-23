@@ -6,7 +6,7 @@ Run locally; never deploy this helper with the public website.
 import argparse
 import base64
 import hashlib
-import html
+from pathlib import Path
 import http.server
 import json
 import secrets
@@ -18,7 +18,7 @@ from .run import save_private
 
 class AuthorizationServer(http.server.HTTPServer):
     def __init__(self, address, output):
-        self.output = output
+        self.output = Path(output)
         self.csrf = secrets.token_urlsafe(32)
         self.nonce = secrets.token_urlsafe(32)
         self.verifier = secrets.token_urlsafe(64)
@@ -47,9 +47,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self.server.completed:
                 return self.page('<h1>Google 授權已完成</h1><p>憑證已安全儲存在此電腦的私人目錄，沒有公開。請回到 Codex 回覆「Google 授權完成」，後續 GitHub Secrets、部署及驗收會由助理處理。</p>')
             return self.page('<h1>Google 一次性授權</h1><p>請選擇剛下載的 Google「桌面應用程式」OAuth JSON 檔。檔案只送到這台電腦的本機服務，不會送進聊天或公開網站。</p>'
-                             '<input id="client" type="file" accept=".json,application/json"><button id="continue">讀取檔案並前往 Google 授權</button><p id="status" role="status"></p>'
+                             '<input id="client" type="file" accept=".json,application/json"><details><summary>或使用本機用戶端 JSON</summary><textarea id="client-json" rows="4" style="width:100%" autocomplete="off" spellcheck="false"></textarea></details><button id="continue">讀取檔案並前往 Google 授權</button><p id="status" role="status"></p>'
                              '<small>用途：讓此獨立 GitHub 儲存庫的每日工作讀取私人 Drive 資料，並在隱藏 appDataFolder 保存有效比對基準。憑證後續會存入該儲存庫的 GitHub Secrets。</small>'
-                             '<script>document.getElementById("continue").onclick=async()=>{const file=document.getElementById("client").files[0];if(!file){document.getElementById("status").textContent="請先選擇 JSON 檔";return;}try{const response=await fetch("/client",{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":' + json.dumps(self.server.csrf) + '},body:await file.text()});const result=await response.json();if(!response.ok)throw Error();location.href=result.authorization_url;}catch(e){document.getElementById("status").textContent="檔案格式不符，請選擇 Google 桌面 OAuth 用戶端 JSON。";}};</script>')
+                             '<script>document.getElementById("continue").onclick=async()=>{const file=document.getElementById("client").files[0];const pasted=document.getElementById("client-json").value;if(!file&&!pasted){document.getElementById("status").textContent="請先選擇 JSON 檔";return;}try{const response=await fetch("/client",{method:"POST",headers:{"Content-Type":"application/json","X-CSRF-Token":' + json.dumps(self.server.csrf) + '},body:file?await file.text():pasted});const result=await response.json();if(!response.ok)throw Error();location.href=result.authorization_url;}catch(e){document.getElementById("status").textContent="檔案格式不符，請選擇 Google 桌面 OAuth 用戶端 JSON。";}};</script>')
         if route.path == '/callback':
             query = urllib.parse.parse_qs(route.query)
             if not self.server.client or not secrets.compare_digest(query.get('state', [''])[0], self.server.nonce) or 'code' not in query:
@@ -86,6 +86,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not client['client_id'].endswith('.apps.googleusercontent.com') or not isinstance(client['client_secret'], str) or not client['client_secret']:
                 raise ValueError()
             self.server.client = {key: client[key] for key in ('client_id', 'client_secret')}
+            save_private(self.server.output.parent / 'client-secret.json', {'installed': self.server.client})
             challenge = base64.urlsafe_b64encode(hashlib.sha256(self.server.verifier.encode()).digest()).decode().rstrip('=')
             params = {'client_id': client['client_id'], 'redirect_uri': self.redirect_uri(), 'response_type': 'code', 'scope': SCOPES,
                       'access_type': 'offline', 'prompt': 'consent', 'state': self.server.nonce, 'code_challenge': challenge, 'code_challenge_method': 'S256'}
