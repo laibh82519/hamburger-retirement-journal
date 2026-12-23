@@ -34,7 +34,7 @@ def verify():
     for market in ('TW', 'US'):
         parsed = parse_holdings(sources[market]['raw'], market, sources[market]['asOf'])
         if public_holdings(parsed) != next(row for row in public['holdings'] if row['market'] == market):
-            raise InvalidInput('ACCEPTANCE_HOLDINGS_MISMATCH')
+            raise InvalidInput(f'ACCEPTANCE_HOLDINGS_MISMATCH_{market}')
         counts[market] = len(parsed['positions'])
     observed = run.ocr(sources['screenshot']['raw'])
     latest = public['records'][-1]
