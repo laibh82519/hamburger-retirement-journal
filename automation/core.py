@@ -3,6 +3,9 @@ import csv
 import io
 import re
 import unicodedata
+import json
+from urllib.request import urlopen
+from functools import lru_cache
 from datetime import date
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
@@ -16,6 +19,31 @@ SCHEMAS = {
     "TW": {"required": {"股票名稱", "股數", "現值", "幣別", "交易別", "預估損益", "報酬率"}, "quantity": "股數", "currency": {"台幣", "新台幣", "TWD", "NTD"}},
     "US": {"required": {"代號", "股票名稱", "目前庫存", "現值", "幣別", "市場", "投資損益", "報酬率"}, "quantity": "目前庫存", "currency": {"美元", "USD"}},
 }
+
+
+@lru_cache(maxsize=1)
+def tw_symbol_map():
+    result = {}
+    urls = [
+        "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL",
+        "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes",
+    ]
+    for url in urls:
+        try:
+            with urlopen(url, timeout=15) as response:
+                rows = json.load(response)
+            for row in rows:
+                code = str(row.get("Code") or row.get("SecuritiesCompanyCode") or "").strip()
+                name = str(row.get("Name") or row.get("CompanyName") or "").strip()
+                if code and name:
+                    result.setdefault(name, set()).add(code)
+        except (OSError, ValueError):
+            continue
+    return {
+        name: next(iter(codes))
+        for name, codes in result.items()
+        if len(codes) == 1
+    }
 
 
 def number(value):
@@ -115,7 +143,7 @@ def parse_holdings(raw, market, as_of, allow_empty=False):
 def public_holdings(snapshot):
     total = sum((Decimal(p["value"]) for p in snapshot["positions"]), Decimal(0))
     return {"market": snapshot["market"], "asOf": snapshot["asOf"], "positions": [
-        {"symbol": p["symbol"], "name": p["name"], "quantity": p["quantity"],
+        {"symbol": p["symbol"] or (tw_symbol_map().get(p["name"]) if snapshot["market"] == "TW" else None), "name": p["name"], "quantity": p["quantity"],
          "unrealizedPnl": p["unrealizedPnl"], "returnPct": p["returnPct"], "weightPct": float((Decimal(p["value"]) / total * 100).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))}
         for p in snapshot["positions"]
     ]}
