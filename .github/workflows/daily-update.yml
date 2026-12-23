@@ -9,12 +9,6 @@ on:
         description: Run cloud acceptance
         type: boolean
         default: false
-            runner:
-        description: Free standard runner
-        type: choice
-        default: ubuntu-latest
-        options:
-          - ubuntu-latest
 
 permissions:
   contents: read
