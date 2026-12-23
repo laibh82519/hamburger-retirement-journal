@@ -70,10 +70,70 @@ import { TARGET, validateRows, mergeRows, parseJSON, parseCSV, formatHoldingDeci
     const ticks = width < 600 ? 3 : 5;
     const tickDays = [...new Set(Array.from({ length: ticks }, (_, i) => Math.round(start + (end - start) * i / (ticks - 1))))];
     tickDays.forEach((day, i) => svg.append(svgElement('text', { x: x(day), y: height - 9, fill: '#a0a594', 'font-size': 9, 'text-anchor': i === 0 ? 'start' : i === tickDays.length - 1 ? 'end' : 'middle' }, `第 ${day} 天`)));
+    
+    // Historical outline reconstructed from the original screenshot.
+    const historicalOutline = [
+      [1, 0], [45, 500], [49, 1500], [85, 2100],
+      [140, 3000], [175, 4000], [180, 6800],
+      [187, 8500], [220, 9200], [227, 17000],
+      [245, 17500], [250, 19000], [310, 20000],
+      [312, 29000], [325, 30000], [330, 32500],
+      [340, 33000], [345, 35000], [365, 37500],
+      [380, 39000], [390, 41000], [410, 42500],
+      [424, 41434]
+    ];
+
+    if (start < 424) {
+      const outline = historicalOutline.filter(row => row[0] >= start);
+const previous = historicalOutline.filter(row => row[0] < start).at(-1);
+if (previous && outline.length && outline[0][0] > start) {
+  const next = outline[0];
+  const ratio = (start - previous[0]) / (next[0] - previous[0]);
+  outline.unshift([start, previous[1] + ratio * (next[1] - previous[1])]);
+}
+      const defs = svgElement('defs');
+      const gradient = svgElement('linearGradient', {
+        id: 'history-gradient',
+        x1: '0%', y1: '0%', x2: '0%', y2: '100%'
+      });
+      gradient.append(
+        svgElement('stop', {
+          offset: '0%', 'stop-color': '#7c8b64',
+          'stop-opacity': '.28'
+        }),
+        svgElement('stop', {
+          offset: '100%', 'stop-color': '#7c8b64',
+          'stop-opacity': '.02'
+        })
+      );
+      defs.append(gradient);
+      svg.append(defs);
+
+      const trace = outline.map((row, i) =>
+        `${i ? 'L' : 'M'}${x(row[0])},${y(row[1])}`
+      ).join(' ');
+
+      svg.append(svgElement('path', {
+        d: `${trace} L${x(424)},${y(0)} L${x(outline[0][0])},${y(0)} Z`,
+        fill: 'url(#history-gradient)'
+      }));
+
+      svg.append(svgElement('path', {
+        d: trace, fill: 'none', stroke: '#7c8b64',
+        'stroke-width': 2.2, 'stroke-linejoin': 'round'
+      }));
+
+      svg.append(svgElement('text', {
+        x: left + 8, y: top + 15,
+        fill: '#8b976f', 'font-size': 10
+      }, '歷史曲線依截圖重繪（非精確數據）'));
+    }
+
+
     let path = '';
     visible.forEach((row, i) => { path += `${i && row.day === visible[i - 1].day + 1 ? 'L' : 'M'}${x(row.day)},${y(row.amount)} `; });
     svg.append(svgElement('path', { d: path, fill: 'none', stroke: '#7c8b64', 'stroke-width': 2.2, 'stroke-linejoin': 'round' }));
-    if (visible.length === 1) {
+    if (visible.length === 1 && start >= 424) {
       const centerX = (left + right) / 2 - 5;
       svg.append(svgElement('text', { x: centerX, y: top + (bottom - top) * .76, fill: '#9ca58f', 'font-size': width < 600 ? 11 : 14, 'text-anchor': 'middle', 'font-family': 'serif' }, `此期間僅有第 ${visible[0].day} 天的紀錄`));
       svg.append(svgElement('text', { x: centerX, y: top + (bottom - top) * .76 + 22, fill: '#b2b8a7', 'font-size': width < 600 ? 8 : 10, 'text-anchor': 'middle' }, '從這筆真實紀錄開始，繼續累積歷程'));
