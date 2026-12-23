@@ -121,7 +121,7 @@ class HoldingMetricsTests(unittest.TestCase):
         self.assertEqual(upgraded["public"]["records"], old["public"]["records"])
         self.assertEqual(upgraded["public"]["changes"], old["public"]["changes"])
         self.assertEqual(upgraded["public"]["countdown"], old["public"]["countdown"])
-        self.assertEqual(upgraded["holdingsProjectionVersion"], 2)
+        self.assertEqual(upgraded["holdingsProjectionVersion"], 3)
         self.assertIsNone(candidate(upgraded, sources(), None, SEED))
         self.assertEqual(old, original)
 
