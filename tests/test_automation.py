@@ -2,6 +2,8 @@ import copy
 import csv
 import io
 import json
+import shutil
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -182,6 +184,17 @@ class OCRTests(unittest.TestCase):
         with self.assertRaises(InvalidInput): parse_ocr(ocr_observations()[:-1])
         with self.assertRaises(InvalidInput): parse_ocr([])
 
+    def test_graph_target_ocr_aliases_still_require_matching_amount(self):
+        self.assertEqual(run.corroborate_graph_target("目 樣 $50,000", "$50,000", 50000), 50000)
+        self.assertEqual(run.corroborate_graph_target("目標 550,000", "$50,000", 50000), 50000)
+        self.assertEqual(run.corroborate_graph_target("日標$50,000", "50,000", 50000), 50000)
+        with self.assertRaisesRegex(InvalidInput, "OCR_TARGET_NOT_CORROBORATED"):
+            run.corroborate_graph_target("目標$40,000", "$40,000", 50000)
+        with self.assertRaisesRegex(InvalidInput, "OCR_TARGET_NOT_CORROBORATED"):
+            run.corroborate_graph_target("$50,000", "$50,000", 50000)
+        with self.assertRaisesRegex(InvalidInput, "OCR_TARGET_NOT_CORROBORATED"):
+            run.corroborate_graph_target("目標", "", 50000)
+
     def test_decline_and_more_than_100_percent_are_preserved(self):
         history = merge_progress(SEED["records"], parse_ocr(ocr_observations()), "2026-12-23", 50000)
         history = merge_progress(history, parse_ocr(ocr_observations(425, 40000, "80.0")), "2026-12-24", 50000)
@@ -194,6 +207,70 @@ class OCRTests(unittest.TestCase):
         with self.assertRaises(InvalidInput): merge_progress(history, parse_ocr(ocr_observations(amount=40000, percent="80.0")), "2026-12-23", 50000)
         with self.assertRaises(InvalidInput): merge_progress(history, parse_ocr(ocr_observations(day=425)), "2026-12-26", 50000)
         with self.assertRaises(InvalidInput): merge_progress(history, parse_ocr(ocr_observations(target=100000, percent="41.4")), "2026-12-23", 50000)
+
+
+def linux_ocr_available():
+    if not sys.platform.startswith("linux") or not shutil.which("tesseract"):
+        return False
+    try:
+        from PIL import Image, ImageFont
+        ImageFont.truetype("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 24, index=3)
+        return True
+    except Exception:
+        return False
+
+
+def render_progress_screenshot(graph_text="目標$50,000", graph_size=18, graph_fill=(18, 18, 18), include_graph_target=True):
+    from PIL import Image, ImageDraw, ImageFont
+    width, height = 1170, 1950
+    image = Image.new("RGB", (width, height), (18, 18, 18))
+    draw = ImageDraw.Draw(image)
+    regular = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+    bold = "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"
+
+    def font(size, heavy=False):
+        return ImageFont.truetype(bold if heavy else regular, size, index=3)
+
+    def draw_centered(box, text, fill, size, heavy=False):
+        x0, y0, x1, y1 = box[0] * width, box[1] * height, box[2] * width, box[3] * height
+        face = font(size, heavy)
+        bbox = draw.textbbox((0, 0), text, font=face)
+        tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+        draw.text((x0 + max(0, (x1 - x0 - tw) / 2), y0 + max(0, (y1 - y0 - th) / 2) - bbox[1]), text, font=face, fill=fill)
+
+    draw_centered((.22, .17, .78, .225), "致親愛的自己，距離離職日還有", (255, 255, 255), 34)
+    draw_centered((.17, .23, .83, .34), "2    20", (255, 255, 255), 96, True)
+    draw_centered((.045, .485, .16, .54), "每月", (255, 255, 255), 34)
+    draw_centered((.165, .485, .43, .54), "$50,000", (230, 190, 70), 36, True)
+    draw_centered((.025, .55, .35, .59), "月初提領報酬", (255, 255, 255), 28)
+    draw_centered((.605, .60, .95, .677), "41,434", (255, 255, 255), 64, True)
+    draw_centered((.625, .68, .97, .72), "達成進度 82.9%", (236, 196, 78), 34, True)
+    if include_graph_target:
+        draw.rectangle([int(.12 * width), int(.758 * height), int(.35 * width), int(.792 * height)], fill=(232, 232, 226))
+        draw_centered((.132, .763, .337, .787), graph_text, graph_fill, graph_size)
+    draw_centered((.78, .755, .94, .788), "$41,434", (255, 255, 255), 26)
+    draw_centered((.78, .785, .94, .815), "第424天", (230, 230, 230), 24)
+    output = io.BytesIO()
+    image.save(output, format="PNG")
+    return output.getvalue()
+
+
+@unittest.skipUnless(linux_ocr_available(), "Linux Tesseract OCR with CJK fonts is required")
+class LinuxOCRTests(unittest.TestCase):
+    def test_chart_target_is_corroborated_from_independent_ocr(self):
+        result = run.ocr(render_progress_screenshot())
+        self.assertEqual((result["day"], result["amount"], result["target"], result["percentage"]), (424, 41434, 50000, 82.9))
+        self.assertEqual(result["countdown"], {"months": 2, "days": 20})
+
+    def test_gray_chart_target_is_still_read_without_relaxing_the_guard(self):
+        result = run.ocr(render_progress_screenshot(graph_size=24, graph_fill=(90, 90, 90)))
+        self.assertEqual(result["target"], 50000)
+
+    def test_mismatched_or_missing_chart_target_is_rejected(self):
+        with self.assertRaisesRegex(InvalidInput, "OCR_TARGET_NOT_CORROBORATED"):
+            run.ocr(render_progress_screenshot(graph_text="目標$40,000"))
+        with self.assertRaisesRegex(InvalidInput, "OCR_TARGET_NOT_CORROBORATED"):
+            run.ocr(render_progress_screenshot(include_graph_target=False))
 
 
 class PipelineTests(unittest.TestCase):

@@ -2,9 +2,11 @@
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import uuid
 import urllib.error
 import urllib.parse
@@ -13,6 +15,9 @@ from pathlib import Path
 from .core import InvalidInput, parse_ocr
 from .drive import Drive
 from .pipeline import build_public, candidate, commit_pending, digest, recover
+
+# Tesseract chi_tra regularly confuses 標 with lookalikes after harsh binarization.
+GRAPH_TARGET_LABELS = ("目標", "目樣", "目檔", "目票", "目漂", "日標")
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -28,6 +33,43 @@ def save_private(path, content):
     os.fchmod(descriptor, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
         json.dump(content, stream, ensure_ascii=False, indent=2, allow_nan=False)
+
+
+def image_pixels(image):
+    getter = getattr(image, "get_flattened_data", None)
+    return getter() if getter else image.getdata()
+
+
+def normalize_ocr_text(value):
+    text = unicodedata.normalize("NFKC", str(value))
+    text = re.sub(r"\s+", "", text)
+    return text.replace("＄", "$").replace("，", ",")
+
+
+def parse_money_amount(value):
+    text = normalize_ocr_text(value)
+    text = re.sub(r"^[Ss](?=\d)", "$", text)
+    match = re.search(r"\$(\d{1,3}(?:,\d{3})+|\d+)", text) or re.fullmatch(r"\$?(\d{1,3}(?:,\d{3})+|\d+)", text)
+    if not match:
+        return None
+    amount = int(match.group(1).replace(",", ""))
+    return amount if amount > 0 else None
+
+
+def graph_target_label_present(value):
+    text = normalize_ocr_text(value)
+    return any(label in text for label in GRAPH_TARGET_LABELS)
+
+
+def corroborate_graph_target(label_text, amount_text, expected_target):
+    """Require an independent chart reading of 目標 and the same amount as 每月."""
+    if not graph_target_label_present(label_text) and not graph_target_label_present(amount_text or ""):
+        raise InvalidInput("OCR_TARGET_NOT_CORROBORATED")
+    observed = {parse_money_amount(value) for value in (label_text, amount_text) if value}
+    observed.discard(None)
+    if expected_target not in observed:
+        raise InvalidInput("OCR_TARGET_NOT_CORROBORATED")
+    return expected_target
 
 
 def ocr(raw):
@@ -46,9 +88,28 @@ def ocr(raw):
         with tempfile.TemporaryDirectory(prefix="retirement-ocr-") as temp:
             path = Path(temp) / "crop.png"
 
-            def read(box, mode, lang="chi_tra+eng", chars=None):
-                crop = image.crop(tuple(round(v * (w if i % 2 == 0 else h))
+            def crop_box(box):
+                return image.crop(tuple(round(v * (w if i % 2 == 0 else h))
                                         for i, v in enumerate(box)))
+
+            def tesseract_words(prepared, lang="chi_tra+eng", chars=None, psm="7"):
+                prepared.save(path)
+                cmd = ["tesseract", str(path), "stdout", "-l", lang, "--psm", psm]
+                if chars:
+                    cmd += ["-c", "tessedit_char_whitelist=" + chars]
+                cmd += ["tsv"]
+                output = subprocess.run(cmd, check=True, capture_output=True,
+                                        text=True, timeout=30).stdout
+                return [r for r in csv.DictReader(io.StringIO(output), delimiter="\t")
+                        if r["text"].strip() and float(r["conf"]) >= 0]
+
+            def words_result(words):
+                if not words:
+                    raise InvalidInput("OCR_EMPTY_REGION")
+                return " ".join(r["text"] for r in words), min(float(r["conf"]) for r in words) / 100
+
+            def read(box, mode, lang="chi_tra+eng", chars=None):
+                crop = crop_box(box)
                 def ink(p):
                     r, g, b = p
                     if mode == "white":
@@ -59,21 +120,45 @@ def ocr(raw):
                         return max(p) < 100
                     return min(p) > 130 or (r > 180 and g > 130)
                 mask = Image.new("L", crop.size)
-                mask.putdata([0 if ink(p) else 255 for p in crop.getdata()])
+                mask.putdata([0 if ink(p) else 255 for p in image_pixels(crop)])
                 mask = ImageOps.expand(mask.resize((mask.width * 3, mask.height * 3)),
                                        border=20, fill=255)
-                mask.save(path)
-                cmd = ["tesseract", str(path), "stdout", "-l", lang, "--psm", "7"]
-                if chars:
-                    cmd += ["-c", "tessedit_char_whitelist=" + chars]
-                cmd += ["tsv"]
-                output = subprocess.run(cmd, check=True, capture_output=True,
-                                        text=True, timeout=30).stdout
-                words = [r for r in csv.DictReader(io.StringIO(output), delimiter="\t")
-                         if r["text"].strip() and float(r["conf"]) >= 0]
-                if not words:
-                    raise InvalidInput("OCR_EMPTY_REGION")
-                return " ".join(r["text"] for r in words), min(float(r["conf"]) for r in words) / 100
+                return words_result(tesseract_words(mask, lang, chars))
+
+            def prepare_graph_target(crop, invert=None):
+                gray = crop.convert("L")
+                pixels = list(image_pixels(gray))
+                mean = sum(pixels) / len(pixels)
+                if invert is True or (invert is None and mean < 127):
+                    gray = ImageOps.invert(gray)
+                gray = ImageOps.autocontrast(gray)
+                gray = gray.resize((gray.width * 3, gray.height * 3), Image.Resampling.LANCZOS)
+                return ImageOps.expand(gray, border=20, fill=255)
+
+            def read_graph_target(box, expected_target):
+                crop = crop_box(box)
+                last_error = None
+                for invert in (None, False, True):
+                    prepared = prepare_graph_target(crop, invert=invert)
+                    for psm in ("7", "6"):
+                        try:
+                            label_words = tesseract_words(prepared, "chi_tra+eng", psm=psm)
+                            amount_words = tesseract_words(prepared, "eng", "0123456789,$", psm=psm)
+                        except subprocess.SubprocessError:
+                            continue
+                        if not label_words and not amount_words:
+                            continue
+                        label_text = " ".join(r["text"] for r in label_words)
+                        amount_text = " ".join(r["text"] for r in amount_words)
+                        try:
+                            amount = corroborate_graph_target(label_text, amount_text, expected_target)
+                        except InvalidInput as error:
+                            last_error = error
+                            continue
+                        confs = [float(r["conf"]) for r in (label_words + amount_words)]
+                        confidence = (min(confs) / 100) if confs else 0.5
+                        return f"目標${amount:,}", max(confidence, 0.25)
+                raise last_error or InvalidInput("OCR_TARGET_NOT_CORROBORATED")
 
             rows = []
             def add(box, value):
@@ -97,12 +182,12 @@ def ocr(raw):
             target, conf = read(box, "yellow", "eng", "0123456789,$")
             if label[0].replace(" ", "") != "每月" or not re.fullmatch(r"\$\d[\d,]*", target):
                 raise InvalidInput("OCR_TARGET_INVALID")
+            monthly_target = parse_money_amount(target)
+            if monthly_target is None:
+                raise InvalidInput("OCR_TARGET_INVALID")
             add(box, (label[0] + target, min(label[1], conf)))
             box = (.132, .763, .337, .787)
-            graph_target = read(box, "black")
-            if not re.fullmatch(r"目標\$\d[\d,]*", graph_target[0].replace(" ", "")):
-                raise InvalidInput("OCR_TARGET_NOT_CORROBORATED")
-            add(box, graph_target)
+            add(box, read_graph_target(box, monthly_target))
 
             box = (.605, .60, .95, .677)
             amount, conf = read(box, "white", "eng", "0123456789,")
