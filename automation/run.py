@@ -39,7 +39,7 @@ def ocr(raw):
 
         with Image.open(io.BytesIO(raw)) as source:
             image = source.convert("RGB")
-                w, h = image.size
+        w, h = image.size
 
         # Normalize full iPhone screenshots.
         if 0.44 <= w / h <= 0.49:
