@@ -31,6 +31,95 @@ def save_private(path, content):
 
 
 def ocr(raw):
+    if sys.platform.startswith("linux"):
+        import csv
+        import io
+        import re
+        from PIL import Image, ImageOps
+
+        with Image.open(io.BytesIO(raw)) as source:
+            image = source.convert("RGB")
+        w, h = image.size
+        if not 0.57 <= w / h <= 0.64:
+            raise InvalidInput("OCR_LAYOUT_NOT_RECOGNIZED")
+
+        with tempfile.TemporaryDirectory(prefix="retirement-ocr-") as temp:
+            path = Path(temp) / "crop.png"
+
+            def read(box, mode, lang="chi_tra+eng", chars=None):
+                crop = image.crop(tuple(round(v * (w if i % 2 == 0 else h))
+                                        for i, v in enumerate(box)))
+                def ink(p):
+                    r, g, b = p
+                    if mode == "white":
+                        return min(p) > 175
+                    if mode == "yellow":
+                        return r > 175 and g > 125 and b < 155
+                    if mode == "black":
+                        return max(p) < 100
+                    return min(p) > 130 or (r > 180 and g > 130)
+                mask = Image.new("L", crop.size)
+                mask.putdata([0 if ink(p) else 255 for p in crop.getdata()])
+                mask = ImageOps.expand(mask.resize((mask.width * 3, mask.height * 3)),
+                                       border=20, fill=255)
+                mask.save(path)
+                cmd = ["tesseract", str(path), "stdout", "-l", lang, "--psm", "7"]
+                if chars:
+                    cmd += ["-c", "tessedit_char_whitelist=" + chars]
+                cmd += ["tsv"]
+                output = subprocess.run(cmd, check=True, capture_output=True,
+                                        text=True, timeout=30).stdout
+                words = [r for r in csv.DictReader(io.StringIO(output), delimiter="\t")
+                         if r["text"].strip() and float(r["conf"]) >= 0]
+                if not words:
+                    raise InvalidInput("OCR_EMPTY_REGION")
+                return " ".join(r["text"] for r in words), min(float(r["conf"]) for r in words) / 100
+
+            rows = []
+            def add(box, value):
+                text, confidence = value
+                rows.append({"text": text, "confidence": confidence, "x": box[0],
+                             "y": box[1], "width": box[2] - box[0], "height": box[3] - box[1]})
+
+            box = (.22, .17, .78, .225)
+            add(box, read(box, "white"))
+            box = (.025, .55, .35, .59)
+            add(box, read(box, "white"))
+            box = (.17, .23, .83, .34)
+            count, conf = read(box, "white", "eng", "0123456789 ")
+            if not re.fullmatch(r"\d+\s+\d+", count):
+                raise InvalidInput("OCR_COUNTDOWN_MISSING")
+            months, days = count.split()
+            add(box, (months + "月" + days + "日", conf))
+
+            label = read((.045, .485, .16, .54), "white")
+            box = (.165, .485, .43, .54)
+            target, conf = read(box, "yellow", "eng", "0123456789,$")
+            if label[0].replace(" ", "") != "每月" or not re.fullmatch(r"\$\d[\d,]*", target):
+                raise InvalidInput("OCR_TARGET_INVALID")
+            add(box, (label[0] + target, min(label[1], conf)))
+            box = (.132, .763, .337, .787)
+            graph_target = read(box, "black")
+            if not re.fullmatch(r"目標\$\d[\d,]*", graph_target[0].replace(" ", "")):
+                raise InvalidInput("OCR_TARGET_NOT_CORROBORATED")
+            add(box, graph_target)
+
+            box = (.605, .60, .95, .677)
+            amount, conf = read(box, "white", "eng", "0123456789,")
+            if not re.fullmatch(r"\d{1,3}(?:,\d{3})*|\d+", amount):
+                raise InvalidInput("OCR_AMOUNT_INVALID")
+            add(box, ("$" + amount, conf))
+            box = (.78, .755, .94, .788)
+            graph_amount = read(box, "white", "eng", "0123456789,$")
+            if not re.fullmatch(r"\$\d[\d,]*", graph_amount[0]):
+                raise InvalidInput("OCR_AMOUNT_NOT_CORROBORATED")
+            add(box, graph_amount)
+            box = (.625, .68, .97, .72)
+            add(box, read(box, "bright"))
+            box = (.78, .785, .94, .815)
+            add(box, read(box, "bright"))
+            return parse_ocr(rows)
+
     with tempfile.TemporaryDirectory(prefix="retirement-ocr-") as temp:
         image = Path(temp) / "input.png"
         image.write_bytes(raw)
@@ -167,3 +256,4 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
