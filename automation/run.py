@@ -132,7 +132,11 @@ def ocr(raw):
             months, days = count.split()
             add(box, (months + "月" + days + "日", conf))
 
-            label = read(boxes["monthly_label"], "white")
+            label = read(
+                boxes["monthly_label"], "white", "chi_tra",
+                scale=5, white_threshold=130,
+                resample=Image.Resampling.LANCZOS
+            )
             box = boxes["monthly_target"]
             target, conf = read(box, "yellow", "eng", "0123456789,$")
             if label[0].replace(" ", "") != "每月":
