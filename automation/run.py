@@ -95,7 +95,8 @@ def ocr(raw):
                         return max(p) < black_threshold
                     return min(p) > 130 or (r > 180 and g > 130)
                 mask = Image.new("L", crop.size)
-                mask.putdata([0 if ink(p) else 255 for p in crop.getdata()])
+                pixels = crop.get_flattened_data() if hasattr(crop, "get_flattened_data") else crop.getdata()
+                mask.putdata([0 if ink(p) else 255 for p in pixels])
                 mask = ImageOps.expand(mask.resize((mask.width * scale, mask.height * scale), resample=resample),
                                        border=20, fill=255)
                 mask.save(path)
@@ -112,44 +113,13 @@ def ocr(raw):
                 return " ".join(r["text"] for r in words), min(float(r["conf"]) for r in words) / 100
 
             rows = []
+            status = {}
+            errors = []
+
             def add(box, value):
                 text, confidence = value
                 rows.append({"text": text, "confidence": confidence, "x": box[0],
                              "y": box[1], "width": box[2] - box[0], "height": box[3] - box[1]})
-
-            box = boxes["title"]
-            add(box, read(box, "white"))
-            box = boxes["amount_label"]
-            if full_phone:
-                add(box, read(box, "white", "chi_tra", scale=2, white_threshold=130,
-                              resample=Image.Resampling.LANCZOS))
-            else:
-                add(box, read(box, "white"))
-            box = boxes["countdown"]
-            count, conf = read(box, "white", "eng", "0123456789 ")
-            if not re.fullmatch(r"\d+\s+\d+", count):
-                raise InvalidInput("OCR_COUNTDOWN_MISSING")
-            months, days = count.split()
-            add(box, (months + "月" + days + "日", conf))
-
-            label = read(
-                boxes["monthly_label"], "white", "chi_tra",
-                scale=5, white_threshold=130,
-                resample=Image.Resampling.LANCZOS
-            )
-            box = boxes["monthly_target"]
-            target, conf = read(box, "yellow", "eng", "0123456789,$")
-            if label[0].replace(" ", "") != "每月":
-                raise InvalidInput("OCR_MONTHLY_LABEL_INVALID")
-            if not re.fullmatch(r"\$\d[\d,]*", target):
-                raise InvalidInput("OCR_MONTHLY_VALUE_INVALID")
-            add(box, (label[0] + target, min(label[1], conf)))
-            # The chart repeats the target in a separate yellow label.
-            # Mixed Chinese/English OCR can confuse commas or currency symbols.
-            # Read the chart amount independently, twice, without using the top amount.
-            graph_box = boxes["chart_target"]
-            label_box = boxes["chart_target_label"]
-            value_box = boxes["chart_target_value"]
 
             def optional_read(*args, **kwargs):
                 try:
@@ -159,69 +129,188 @@ def ocr(raw):
                         raise
                     return "", 0.0
 
-            combined, combined_conf = optional_read(graph_box, "black")
-            combined = re.sub(r"\s+", "", combined)
-            label_conf = combined_conf if combined.startswith("目標") else 0.0
-            if label_conf < .25:
-                # Recognize the actual Chinese label, not a fabricated label.
-                label_regions = [label_box, boxes["chart_target_label_inner"]]
-                if not full_phone:
-                    label_regions.extend([(.132, .759, .207, .791), (.132, .763, .204, .787)])
-                for label_region in label_regions:
+            def compact(value):
+                import unicodedata
+                return re.sub(r"\s+", "", unicodedata.normalize("NFKC", value))
+
+            lanczos = Image.Resampling.LANCZOS
+            # Read actual glyphs with alternate preprocessing only when the initial
+            # observation is invalid. Never fill in a missing label or digit.
+            variants = (
+                {"lang": "chi_tra+eng", "scale": 2, "resample": lanczos},
+                {"lang": "chi_tra", "scale": 2, "white_threshold": 130, "resample": lanczos},
+                {"lang": "chi_tra+eng", "scale": 3, "white_threshold": 130, "resample": lanczos},
+                {"lang": "chi_tra", "scale": 5, "white_threshold": 130, "resample": lanczos},
+            )
+
+            def read_valid(box, mode, pattern, error, primary=None, fallback=variants, *, preserve_spaces=False):
+                primary = primary or {}
+
+                def valid(opts):
+                    value, confidence = optional_read(box, mode, **opts)
+                    value = value.strip() if preserve_spaces else compact(value)
+                    if confidence < .25 or not re.fullmatch(pattern, value):
+                        return None
+                    return value, confidence
+
+                first = valid(primary)
+                if first:
+                    return first
+                accepted = [v for opts in fallback if (v := valid(opts))]
+                if not accepted:
+                    raise InvalidInput(error)
+                # Distinct valid numeric observations cannot be resolved by guessing.
+                if len({v[0] for v in accepted}) != 1:
+                    raise InvalidInput(error + "_AMBIGUOUS")
+                return max(accepted, key=lambda v: v[1])
+
+            def check(name, action):
+                try:
+                    action()
+                    status[name] = "PASS"
+                except InvalidInput as error:
+                    # No raw OCR, numbers, file names, hashes or account details.
+                    status[name] = "FAIL"
+                    errors.append(str(error))
+
+            def title():
+                box = boxes["title"]
+                # The real label must be present; other words are not significant.
+                add(box, read_valid(box, "white", r".*離職.*", "OCR_TITLE_INVALID",
+                                    fallback=variants))
+
+            def amount_label():
+                box = boxes["amount_label"]
+                primary = {"lang": "chi_tra+eng", "scale": 2, "resample": lanczos} if full_phone else {}
+                add(box, read_valid(box, "white", r"月初提領報酬", "OCR_AMOUNT_LABEL_INVALID", primary))
+
+            def countdown():
+                box = boxes["countdown"]
+                count, conf = read_valid(box, "white", r"\d+\s+\d+", "OCR_COUNTDOWN_MISSING",
+                                         {"lang": "eng", "chars": "0123456789 "}, (),
+                                         preserve_spaces=True)
+                months, days = count.split()
+                if not 0 <= int(months) <= 1200 or not 0 <= int(days) <= 31:
+                    raise InvalidInput("OCR_COUNTDOWN_INVALID")
+                add(box, (months + "月" + days + "日", conf))
+
+            currency = r"\$(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)"
+            amount_pattern = r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)"
+            money_primary = {"lang": "eng", "chars": "0123456789,$"}
+            money_fallback = tuple({**money_primary, "scale": scale, "resample": lanczos} for scale in (2, 3, 5))
+            monthly = {}
+
+            def monthly_label():
+                monthly["label"] = read_valid(boxes["monthly_label"], "white", r"每月",
+                                               "OCR_MONTHLY_LABEL_INVALID",
+                                               {"lang": "chi_tra", "scale": 5, "white_threshold": 130,
+                                                "resample": lanczos})
+
+            def monthly_target():
+                monthly["value"] = read_valid(boxes["monthly_target"], "yellow", currency,
+                                               "OCR_MONTHLY_VALUE_INVALID", money_primary, money_fallback, preserve_spaces=True)
+
+            def chart_target():
+                # The chart repeats the target in a separate yellow label.
+                # Mixed Chinese/English OCR can confuse commas or currency symbols.
+                # Read the chart amount independently, twice, without using the top amount.
+                graph_box = boxes["chart_target"]
+                label_box = boxes["chart_target_label"]
+                value_box = boxes["chart_target_value"]
+
+                combined, combined_conf = optional_read(graph_box, "black")
+                combined = re.sub(r"\s+", "", combined)
+                label_conf = combined_conf if combined.startswith("目標") else 0.0
+                if label_conf < .25:
+                    # Recognize the actual Chinese label, not a fabricated label.
+                    label_regions = [label_box, boxes["chart_target_label_inner"]]
+                    if not full_phone:
+                        label_regions.extend([(.132, .759, .207, .791), (.132, .763, .204, .787)])
+                    for label_region in label_regions:
+                        observed, observed_conf = optional_read(
+                            label_region, "black", "chi_tra", scale=5,
+                            black_threshold=130, resample=Image.Resampling.LANCZOS)
+                        if re.sub(r"\s+", "", observed) in ("目標", "目標:", "目標："):
+                            label_conf = max(label_conf, observed_conf)
+                if label_conf < .25:
+                    raise InvalidInput("OCR_TARGET_NOT_CORROBORATED")
+
+                chart_values = []
+                chart_confidences = []
+                for scale, threshold, resample in (
+                    (3, 100, Image.Resampling.LANCZOS),
+                    (5, 130, Image.Resampling.LANCZOS),
+                ):
                     observed, observed_conf = optional_read(
-                        label_region, "black", "chi_tra", scale=5,
-                        black_threshold=130, resample=Image.Resampling.LANCZOS)
-                    if re.sub(r"\s+", "", observed) in ("目標", "目標:", "目標："):
-                        label_conf = max(label_conf, observed_conf)
-            if label_conf < .25:
-                raise InvalidInput("OCR_TARGET_NOT_CORROBORATED")
+                        value_box, "black", "eng", "0123456789,$",
+                        scale=scale, black_threshold=threshold, resample=resample)
+                    observed = re.sub(r"\s+", "", observed)
+                    # Do not guess, strip a decimal point, or repair a wrong digit.
+                    if observed_conf < .25 or not re.fullmatch(r"\$(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)", observed):
+                        raise InvalidInput("OCR_TARGET_NOT_CORROBORATED")
+                    chart_values.append(int(observed[1:].replace(",", "")))
+                    chart_confidences.append(observed_conf)
 
-            chart_values = []
-            chart_confidences = []
-            for scale, threshold, resample in (
-                (3, 100, Image.Resampling.LANCZOS),
-                (5, 130, Image.Resampling.LANCZOS),
+                if len(set(chart_values)) != 1 or chart_values[0] <= 0:
+                    raise InvalidInput("OCR_TARGET_NOT_CORROBORATED")
+                # A valid mixed-language reading must not conflict with the split readings.
+                if combined_conf >= .25 and re.fullmatch(r"目標\$(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)", combined):
+                    if int(combined.split("$", 1)[1].replace(",", "")) != chart_values[0]:
+                        raise InvalidInput("OCR_TARGET_NOT_CORROBORATED")
+                # The original parse_ocr independently compares this chart amount
+                # against the monthly target above and verifies the return percentage.
+                add(graph_box, ("目標$" + str(chart_values[0]),
+                                min(label_conf, *chart_confidences)))
+
+            def amount():
+                box = boxes["amount"]
+                primary = {"lang": "eng", "chars": "0123456789,"}
+                fallback = tuple({**primary, "scale": scale, "resample": lanczos} for scale in (2, 3, 5))
+                value, conf = read_valid(box, "white", amount_pattern, "OCR_AMOUNT_INVALID", primary, fallback, preserve_spaces=True)
+                add(box, ("$" + value, conf))
+
+            def chart_amount():
+                box = boxes["chart_amount"]
+                add(box, read_valid(box, "white", currency, "OCR_AMOUNT_NOT_CORROBORATED",
+                                    money_primary, money_fallback, preserve_spaces=True))
+
+            def percent():
+                box = boxes["percent"]
+                primary = {"lang": "chi_tra+eng", "scale": 2, "resample": lanczos} if full_phone else {}
+                add(box, read_valid(box, "bright", r"達成進度[0-9]+(?:\.[0-9]+)?%",
+                                    "OCR_PERCENT_INVALID", primary))
+
+            def day():
+                box = boxes["day"]
+                primary = {"lang": "chi_tra+eng", "scale": 3, "resample": lanczos} if full_phone else {}
+                # An optional leading graph dot is not part of the day.
+                add(box, read_valid(box, "white" if full_phone else "bright",
+                                    r"[.·]?第[0-9]+天", "OCR_DAY_INVALID", primary))
+
+            for name, action in (
+                ("TITLE", title), ("AMOUNT_LABEL", amount_label), ("COUNTDOWN", countdown),
+                ("MONTHLY_LABEL", monthly_label), ("MONTHLY_VALUE", monthly_target),
+                ("CHART_TARGET", chart_target), ("AMOUNT", amount), ("CHART_AMOUNT", chart_amount),
+                ("PERCENT", percent), ("DAY", day),
             ):
-                observed, observed_conf = optional_read(
-                    value_box, "black", "eng", "0123456789,$",
-                    scale=scale, black_threshold=threshold, resample=resample)
-                observed = re.sub(r"\s+", "", observed)
-                # Do not guess, strip a decimal point, or repair a wrong digit.
-                if observed_conf < .25 or not re.fullmatch(r"\$(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)", observed):
-                    raise InvalidInput("OCR_TARGET_NOT_CORROBORATED")
-                chart_values.append(int(observed[1:].replace(",", "")))
-                chart_confidences.append(observed_conf)
-
-            if len(set(chart_values)) != 1 or chart_values[0] <= 0:
-                raise InvalidInput("OCR_TARGET_NOT_CORROBORATED")
-            # A valid mixed-language reading must not conflict with the split readings.
-            if combined_conf >= .25 and re.fullmatch(r"目標\$(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)", combined):
-                if int(combined.split("$", 1)[1].replace(",", "")) != chart_values[0]:
-                    raise InvalidInput("OCR_TARGET_NOT_CORROBORATED")
-            # The original parse_ocr independently compares this chart amount
-            # against the monthly target above and verifies the return percentage.
-            add(graph_box, ("目標$" + str(chart_values[0]),
-                            min(label_conf, *chart_confidences)))
-
-            box = boxes["amount"]
-            amount, conf = read(box, "white", "eng", "0123456789,")
-            if not re.fullmatch(r"\d{1,3}(?:,\d{3})*|\d+", amount):
-                raise InvalidInput("OCR_AMOUNT_INVALID")
-            add(box, ("$" + amount, conf))
-            box = boxes["chart_amount"]
-            graph_amount = read(box, "white", "eng", "0123456789,$")
-            if not re.fullmatch(r"\$\d[\d,]*", graph_amount[0]):
-                raise InvalidInput("OCR_AMOUNT_NOT_CORROBORATED")
-            add(box, graph_amount)
-            box = boxes["percent"]
-            add(box, read(box, "bright"))
-            box = boxes["day"]
-            if full_phone:
-                add(box, read(box, "white", "chi_tra+eng", scale=5,
-                              resample=Image.Resampling.LANCZOS))
-            else:
-                add(box, read(box, "bright"))
-            return parse_ocr(rows)
+                check(name, action)
+            if "label" in monthly and "value" in monthly:
+                label, label_conf = monthly["label"]
+                target, target_conf = monthly["value"]
+                add(boxes["monthly_target"], (label + target, min(label_conf, target_conf)))
+            if errors:
+                print("OCR_DIAGNOSTICS: " + " ".join(name + "=" + result for name, result in status.items())
+                      + " CROSS_VALIDATION=SKIPPED", file=sys.stderr)
+                raise InvalidInput(errors[0])
+            try:
+                result = parse_ocr(rows)
+            except InvalidInput:
+                print("OCR_DIAGNOSTICS: " + " ".join(name + "=" + result for name, result in status.items())
+                      + " CROSS_VALIDATION=FAIL", file=sys.stderr)
+                raise
+            print("OCR_DIAGNOSTICS: " + " ".join(name + "=" + value for name, value in status.items())
+                  + " CROSS_VALIDATION=PASS", file=sys.stderr)
+            return result
 
     with tempfile.TemporaryDirectory(prefix="retirement-ocr-") as temp:
         image = Path(temp) / "input.png"
