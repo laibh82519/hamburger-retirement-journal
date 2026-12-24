@@ -135,8 +135,10 @@ def ocr(raw):
             label = read(boxes["monthly_label"], "white")
             box = boxes["monthly_target"]
             target, conf = read(box, "yellow", "eng", "0123456789,$")
-            if label[0].replace(" ", "") != "每月" or not re.fullmatch(r"\$\d[\d,]*", target):
-                raise InvalidInput("OCR_TARGET_INVALID")
+            if label[0].replace(" ", "") != "每月":
+                raise InvalidInput("OCR_MONTHLY_LABEL_INVALID")
+            if not re.fullmatch(r"\$\d[\d,]*", target):
+                raise InvalidInput("OCR_MONTHLY_VALUE_INVALID")
             add(box, (label[0] + target, min(label[1], conf)))
             # The chart repeats the target in a separate yellow label.
             # Mixed Chinese/English OCR can confuse commas or currency symbols.
