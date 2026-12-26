@@ -38,3 +38,9 @@ python3 -m http.server 4174 --bind 127.0.0.1 --directory .private/preview
 用 `python3 -m automation.prepare_repo --output .private/github-source` 產生適合新 GitHub 儲存庫的來源白名單，不要推送整個工作資料夾。現有 Sites 的部署副本仍位於 `sites/hamburger-slow-freedom/`，本次未推送或部署該副本。
 
 手動「管理紀錄」仍只改訪客自己的瀏覽器預覽，不會更新網站正式資料。日常雲端更新啟用後，由 Drive 與 GitHub Actions 自動產生公開 JSON，Mac 關機亦不影響。
+
+## 每日心語、持股市場切換與變動股數
+
+日誌區改為每日投資心語：60 則原創短句依 Asia/Taipei 日期輪替，同一天文字固定、換日更新；不呼叫 AI API，也不需要新增雲端排程。
+
+目前持股在原活頁內提供台股／美股一鍵切換，保留股票代號、排序、股數、損益及報酬率。交易紀錄新增 Decimal 精確計算的持股淨變動股數，包含小數股；庫存快照不等於逐筆成交，未提供成交價格或推測成交總量。舊紀錄若沒有可驗證差額，顯示股數待補。

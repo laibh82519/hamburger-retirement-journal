@@ -9,7 +9,7 @@ from .core import InvalidInput, holding_changes, merge_progress, number, parse_h
 
 HOLDINGS_PROJECTION_VERSION = 3
 
-PUBLIC_FILES = ("index.html", "styles.css", "app.js", "data.mjs", ".nojekyll")
+PUBLIC_FILES = ("index.html", "styles.css", "app.js", "data.mjs", "quotes.mjs", ".nojekyll")
 
 
 def digest(raw):
@@ -90,7 +90,13 @@ def validate_public(public):
     for group in public["changes"]:
         exact(group, ("market", "from", "to", "status", "events"))
         for row in group["events"]:
-            exact(row, ("symbol", "name", "kind"))
+            keys = {"symbol", "name", "kind"}
+            if "quantityChange" in row:
+                keys.add("quantityChange")
+                if row["quantityChange"] is not None:
+                    if not isinstance(row["quantityChange"], str) or number(row["quantityChange"]) == 0:
+                        raise InvalidInput("PUBLIC_SCHEMA_REJECTED")
+            exact(row, keys)
     json.dumps(public, allow_nan=False)
 
 

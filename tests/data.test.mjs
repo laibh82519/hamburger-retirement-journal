@@ -75,3 +75,23 @@ test('unknown holding values stay unknown and zero is not a loss', () => {
   assert.equal(formatHoldingDecimal(undefined), '—');
   assert.equal(formatHoldingDecimal('-0.00', true), '0.00');
 });
+
+const { getDailyNote } = await import('../quotes.mjs');
+test('daily investment reflection follows Taipei midnight and stays the same within a date', () => {
+  const before = getDailyNote(new Date('2026-12-25T15:59:59Z'));
+  const after = getDailyNote(new Date('2026-12-25T16:00:00Z'));
+  assert.equal(before.date, '2026-12-25');
+  assert.equal(after.date, '2026-12-26');
+  assert.notEqual(before.title, after.title);
+  assert.deepEqual(after, getDailyNote(new Date('2026-12-26T15:59:59Z')));
+});
+test('daily reflections survive the year boundary and provide nonempty original text', () => {
+  const seen = new Set();
+  for (let day = 0; day < 60; day++) {
+    const note = getDailyNote(new Date(Date.UTC(2026, 11, 20 + day, 8)));
+    assert.ok(note.title.length > 8 && note.body.length > 8);
+    seen.add(note.title);
+  }
+  assert.equal(seen.size, 60);
+  assert.equal(getDailyNote(new Date('2026-12-31T16:00:00Z')).date, '2027-01-01');
+});

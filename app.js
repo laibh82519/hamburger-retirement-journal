@@ -1,10 +1,11 @@
 /* Static by design: published JSON + optional private browser additions. No analytics. */
 import { TARGET, validateRows, mergeRows, parseJSON, parseCSV, formatHoldingDecimal } from './data.mjs';
+import { getDailyNote } from './quotes.mjs';
 (() => {
   'use strict';
   const STORAGE_KEY = 'slow-freedom.records.v1';
   // The screenshot gives months/days, but no as-of date: never tick this down by the clock.
-  let ESTIMATE = null, liveData = null, activeTab = 'trades';
+  let ESTIMATE = null, liveData = null, activeTab = 'trades', activeMarket = 'TW';
   const FALLBACK = [{ day: 424, date: null, amount: 41434 }];
   const $ = (selector) => document.querySelector(selector);
   const money = (amount) => new Intl.NumberFormat('zh-TW', { maximumFractionDigits: 0 }).format(amount);
@@ -27,7 +28,6 @@ import { TARGET, validateRows, mergeRows, parseJSON, parseCSV, formatHoldingDeci
     $('#milestone-day').textContent = `目前 · 第 ${money(latest.day)} 天`;
     $('#milestone-percent').textContent = `走到 ${pct}%`;
     $('#milestone-copy').textContent = `每月提領報酬 ${money(latest.amount)} 元。把這一步，真實地記下來。`;
-    $('.journal-ending').textContent = `從已記下的每一步，繼續往前。`;
     const estimateCurrent = ESTIMATE && latest.day === ESTIMATE.sourceDay;
     document.querySelectorAll('[data-countdown]').forEach((element) => {
       element.innerHTML = estimateCurrent ? `${ESTIMATE.months}<small>個月</small>${ESTIMATE.days}<small>天</small>` : '<span class="estimate-pending">待更新</span>';
@@ -176,7 +176,8 @@ if (previous && outline.length && outline[0][0] > start) {
     if (!liveData) return null;
     const marketName = (market) => market === 'TW' ? '台股' : '美股';
     if (tab === 'holdings') {
-      return liveData.holdings.map(group => {
+      const marketSwitch = '<div class="segmented holdings-market-switch" role="group" aria-label="持股市場">' + ['TW', 'US'].map(market => '<button type="button" data-market="' + market + '" aria-pressed="' + (market === activeMarket) + '" class="' + (market === activeMarket ? 'active' : '') + '">' + marketName(market) + '</button>').join('') + '</div>';
+      return marketSwitch + liveData.holdings.filter(group => group.market === activeMarket).map(group => {
         const currency = group.market === 'TW' ? 'TWD' : 'USD';
         const metricClass = value => typeof value === 'string' && /[1-9]/.test(value) ? (value.startsWith('-') ? 'holding-loss' : 'holding-gain') : '';
         return '<article class="empty-records live-market"><div class="live-market-heading"><h3>' + marketName(group.market) + '持股</h3><span class="small-label">資料日期 ' + escapeHTML(group.asOf) + '</span></div>' +
@@ -185,7 +186,7 @@ if (previous && outline.length && outline[0][0] > start) {
           '</tbody></table></div><p class="holdings-scroll-hint">左右滑動，查看完整持股明細 ↔</p></article>';
       }).join('') + '<p class="live-context">損益依原始 CSV：台股為預估損益（TWD），美股為投資損益（USD）；報酬率直接引用原始欄位，不另行推算。</p>';
     }
-    return '<div class="empty-records"><h3>最近一次持股變化</h3><p>以兩次有效庫存快照比對，僅呈現最近一組變化。異動可能包含轉帳、分割或更名，不代表已確認成交；不提供成交價格。</p>' + liveData.changes.map(group => '<section class="change-market"><div class="live-market-heading"><strong>' + marketName(group.market) + '</strong><span class="small-label">' + (group.from ? escapeHTML(group.from) + ' → ' : '') + escapeHTML(group.to) + '</span></div>' + (group.status === 'baseline' ? '<p>已建立首次持股基準，等待下一份有效紀錄比對。</p>' : group.events.length ? '<div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">投資標的</th><th scope="col">快照變化判讀</th></tr></thead><tbody>' + group.events.map(row => '<tr><td>' + escapeHTML(row.name) + (row.symbol ? '<small class="holding-symbol">' + escapeHTML(row.symbol) + '</small>' : '') + '</td><td><span class="change-kind">' + escapeHTML(row.kind) + '</span></td></tr>').join('') + '</tbody></table></div>' : '<p>這兩次快照之間，沒有持股數量變化。</p>') + '</section>').join('') + '</div>';
+    return '<div class="empty-records"><h3>最近一次持股變化</h3><p>依兩次有效庫存列出每檔增減股數，僅保留最近一次紀錄。股數為持股淨變動，尚非逐筆成交明細。</p>' + liveData.changes.map(group => '<section class="change-market"><div class="live-market-heading"><strong>' + marketName(group.market) + '</strong><span class="small-label">' + (group.from ? escapeHTML(group.from) + ' → ' : '') + escapeHTML(group.to) + '</span></div>' + (group.status === 'baseline' ? '<p>已建立首次持股基準，等待下一份有效紀錄比對。</p>' : group.events.length ? '<div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">投資標的</th><th scope="col">變動判讀</th><th scope="col">持股變動（股）</th></tr></thead><tbody>' + group.events.map(row => '<tr><td>' + escapeHTML(row.name) + (row.symbol ? '<small class="holding-symbol">' + escapeHTML(row.symbol) + '</small>' : '') + '</td><td><span class="change-kind">' + escapeHTML(row.kind) + '</span></td><td class="change-quantity">' + (row.quantityChange == null ? '<span class="small-label">股數待補</span>' : formatHoldingDecimal(row.quantityChange, true)) + '</td></tr>').join('') + '</tbody></table></div>' : '<p>這兩次快照之間，庫存淨變動為 0 股。</p>') + '</section>').join('') + '</div>';
   }
   function selectTab(button) {
     document.querySelectorAll('[data-tab]').forEach((tab) => { tab.setAttribute('aria-selected', String(tab === button)); tab.tabIndex = tab === button ? 0 : -1; });
@@ -202,6 +203,13 @@ if (previous && outline.length && outline[0][0] > start) {
         selectTab(tabs[next]); tabs[next].focus();
       }
     });
+  });
+  $('#record-panel').addEventListener('click', event => {
+    const button = event.target.closest('button[data-market]');
+    if (!button || !['TW', 'US'].includes(button.dataset.market)) return;
+    activeMarket = button.dataset.market;
+    selectTab($('#tab-holdings'));
+    $('#record-panel').querySelector('[data-market="' + activeMarket + '"]').focus({ preventScroll: true });
   });
   selectTab($('#tab-trades'));
   document.querySelectorAll('[data-range]').forEach((button) => button.addEventListener('click', () => {
@@ -293,5 +301,18 @@ if (previous && outline.length && outline[0][0] > start) {
     if (sourceWarning) toast(sourceWarning);
     if (!canStore) status('本機儲存讀取異常，請確認瀏覽器設定；目前顯示專案資料。', true);
   }
+  let currentNoteDate;
+  function renderDailyNote() {
+    const note = getDailyNote();
+    if (note.date === currentNoteDate) return;
+    currentNoteDate = note.date;
+    $('#daily-note-date').dateTime = note.date;
+    $('#daily-note-date').textContent = note.date.replaceAll('-', '.');
+    $('#daily-note-title').textContent = note.title;
+    $('#daily-note-body').textContent = note.body;
+  }
+  renderDailyNote();
+  setInterval(renderDailyNote, 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) renderDailyNote(); });
   init();
 })();

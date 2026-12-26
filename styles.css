@@ -31,3 +31,5 @@
     z-index: 5;
     background: #f5f6f1;
 }
+
+.holdings-market-switch{display:inline-flex;gap:3px;margin-bottom:20px}.holdings-market-switch button{min-width:76px}.change-quantity{white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}#daily-note-title{line-height:1.65}#daily-note-body{line-height:2}#daily-note-date{font-variant-numeric:tabular-nums}@media(max-width:700px){.holdings-market-switch{margin-bottom:15px}.holdings-market-switch button{font-size:11px;min-width:70px;min-height:44px;padding:8px 15px}.change-market .data-table{min-width:420px}}

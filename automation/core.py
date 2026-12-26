@@ -172,7 +172,8 @@ def holding_changes(previous, current):
             # Splits/merges are observationally ambiguous. Do not report them as ordinary trades.
             suspect = suspect or (ratio >= 2 and abs(ratio - ratio.to_integral_value()) < Decimal("0.000001"))
         p = after or before
-        events.append({"symbol": p["symbol"], "name": p["name"], "kind": "待確認異動" if suspect else kind})
+        events.append({"symbol": p["symbol"], "name": p["name"], "kind": "待確認異動" if suspect else kind,
+                       "quantityChange": format(latest - prior, "f")})
     return {"market": current["market"], "from": previous["asOf"], "to": current["asOf"], "status": "compared", "events": events}
 
 

@@ -133,12 +133,18 @@ class ChangeTests(unittest.TestCase):
     def test_first_snapshot_has_no_fabricated_trades(self):
         self.assertEqual(holding_changes(None, self.snapshot([("AAA", "A", "10", "10")]))["events"], [])
 
-    def test_all_four_changes_without_prices_or_quantities(self):
+    def test_all_four_changes_include_exact_net_shares_without_prices(self):
         previous = self.snapshot([("AAA", "A", "10", "10"), ("BBB", "B", "30", "30"), ("CCC", "C", "20", "20")])
         current = self.snapshot([("AAA", "A", "15", "15"), ("BBB", "B", "20", "20"), ("DDD", "D", "3", "3")], "2026-12-23")
         events = holding_changes(previous, current)["events"]
         self.assertEqual({r["symbol"]: r["kind"] for r in events}, {"AAA": "加碼", "BBB": "減碼", "CCC": "清倉", "DDD": "新建倉"})
-        self.assertTrue(all(set(e) == {"symbol", "name", "kind"} for e in events))
+        self.assertEqual({r["symbol"]: r["quantityChange"] for r in events}, {"AAA": "5", "BBB": "-10", "CCC": "-20", "DDD": "3"})
+        self.assertTrue(all(set(e) == {"symbol", "name", "kind", "quantityChange"} for e in events))
+
+    def test_fractional_share_change_keeps_decimal_precision(self):
+        old = self.snapshot([("AAA", "A", "0.1234567", "100")])
+        new = self.snapshot([("AAA", "A", "0.1234568", "100")])
+        self.assertEqual(holding_changes(old, new)["events"][0]["quantityChange"], "0.0000001")
 
     def test_price_only_change_is_not_a_trade(self):
         old = self.snapshot([("AAA", "A", "10", "100")])
@@ -247,10 +253,19 @@ class PipelineTests(unittest.TestCase):
             output = Path(temp) / "dist"
             build_public(ROOT, output, public)
             files = {str(p.relative_to(output)) for p in output.rglob("*") if p.is_file()}
-            self.assertEqual(files, {"index.html", "styles.css", "app.js", "data.mjs", ".nojekyll", "data/live.json", "data/records.json"})
+            self.assertEqual(files, {"index.html", "styles.css", "app.js", "data.mjs", "quotes.mjs", ".nojekyll", "data/live.json", "data/records.json"})
             combined = "\n".join(p.read_text() for p in output.rglob("*") if p.is_file())
             for private in ("PRIVATE_COST_CANARY", "private-tw-file", '"value"', "original-record.png"):
                 self.assertNotIn(private, combined)
+
+    def test_legacy_event_quantity_is_not_invented_and_bad_new_quantity_is_rejected(self):
+        public = first_candidate()["public"]
+        public["changes"][0]["events"] = [{"symbol": "AAA", "name": "A", "kind": "加碼"}]
+        with tempfile.TemporaryDirectory() as temp:
+            build_public(ROOT, Path(temp) / "legacy", public)
+            self.assertNotIn("quantityChange", public["changes"][0]["events"][0])
+            public["changes"][0]["events"][0]["quantityChange"] = "0"
+            with self.assertRaises(InvalidInput): build_public(ROOT, Path(temp) / "invalid", public)
 
     def test_public_extra_field_is_rejected(self):
         public = first_candidate()["public"]

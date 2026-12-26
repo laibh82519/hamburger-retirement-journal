@@ -4,7 +4,7 @@ import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-ROOT_FILES = ("index.html", "styles.css", "app.js", "data.mjs", "server.mjs", "README.md", ".gitignore", ".nojekyll", "data/records.json")
+ROOT_FILES = ("index.html", "styles.css", "app.js", "data.mjs", "quotes.mjs", "server.mjs", "README.md", ".gitignore", ".nojekyll", "data/records.json")
 DIRECTORIES = ("automation", "tests", "docs", ".github/workflows")
 EXTENSIONS = {".py", ".swift", ".mjs", ".json", ".md", ".yml"}
 
