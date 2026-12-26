@@ -44,3 +44,11 @@ python3 -m http.server 4174 --bind 127.0.0.1 --directory .private/preview
 日誌區改為每日投資心語：60 則原創短句依 Asia/Taipei 日期輪替，同一天文字固定、換日更新；不呼叫 AI API，也不需要新增雲端排程。
 
 目前持股在原活頁內提供台股／美股一鍵切換，保留股票代號、排序、股數、損益及報酬率。交易紀錄新增 Decimal 精確計算的持股淨變動股數，包含小數股；庫存快照不等於逐筆成交，未提供成交價格或推測成交總量。舊紀錄若沒有可驗證差額，顯示股數待補。
+
+## 休市日更新規則
+
+每日台灣 07:00 仍會觸發一次輕量日曆檢查，分別用 Asia/Taipei 與 America/New_York 當地日期。兩個市場均休市才跳過讀取 Drive、OCR、資料發布及維護提交；任一市場開市就沿用原更新流程，沒有新檔案內容仍跳過。台灣週六若對應美股週五交易日，仍保留更新。
+
+台股依 TWSE 官方年度開休市 JSON，包含僅結算交割而不交易的日期；美股依 NYSE 官方完整休市表，提早收盤仍視為有交易。日曆無法確認且另一市場也未確認開市時，停止本次更新並保留上一版，不猜測。手動 Force publish 是明確的維護例外，日常排程無法使用此例外。
+
+資料來源：[TWSE 市場開休市日期](https://www.twse.com.tw/zh/trading/holiday.html)、[NYSE Holidays & Trading Hours](https://www.nyse.com/trade/hours-calendars)。不新增付費服務、套件或 AI 呼叫，網站 UI 沒有變動。

@@ -44,16 +44,25 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - name: Validate market calendar rules
+        run: python3 -m unittest discover -s tests -p 'test_market_calendar.py' -v
+      - name: Check local trading dates before accessing private inputs
+        id: market
+        run: python3 -m automation.market_calendar ${{ github.event_name == 'workflow_dispatch' && inputs.force_publish && '--manual-force' || '' }}
       - name: Install OCR tools
+        if: steps.market.outputs.should_update == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y tesseract-ocr tesseract-ocr-chi-tra tesseract-ocr-eng
           python3 -m pip install Pillow
       - name: Validate deterministic update logic
+        if: steps.market.outputs.should_update == 'true'
         run: python3 -m unittest discover -s tests -p 'test_*.py' -v
       - name: Validate browser data contract
+        if: steps.market.outputs.should_update == 'true'
         run: node --test tests/data.test.mjs
       - name: Read private inputs and stage validated public output
+        if: steps.market.outputs.should_update == 'true'
         id: update
         env:
           GOOGLE_OAUTH_JSON: ${{ secrets.GOOGLE_OAUTH_JSON }}
@@ -80,12 +89,13 @@ jobs:
           DRIVE_FOLDER_ID: ${{ secrets.DRIVE_FOLDER_ID }}
         run: python3 -m automation.run finalize
       - name: Verify real cloud data, duplicate skips and rejected-input preservation
-        if: github.event_name == 'workflow_dispatch' && inputs.acceptance
+        if: steps.market.outputs.should_update == 'true' && github.event_name == 'workflow_dispatch' && inputs.acceptance
         env:
           GOOGLE_OAUTH_JSON: ${{ secrets.GOOGLE_OAUTH_JSON }}
           DRIVE_FOLDER_ID: ${{ secrets.DRIVE_FOLDER_ID }}
         run: python3 -m automation.verify_cloud
       - name: Maintain a date-only repository heartbeat every 28 days
+        if: steps.market.outputs.should_update == 'true'
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

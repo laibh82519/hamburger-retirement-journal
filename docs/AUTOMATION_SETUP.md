@@ -47,3 +47,9 @@ python3 -m http.server 4174 --bind 127.0.0.1 --directory .private/preview
 ```
 
 preview 不會連線寫入 Drive，不會發布。只有受控的 `stage`／`finalize` 模式會在明確允許後使用雲端長期授權。`stage` 產出 dist 並暫存私人 pending；`finalize` 先檢查正式網址的 releaseId，再確認有效基準。
+
+## 開休市閘門
+
+`automation.market_calendar` 在私密資料存取及 OCR 安裝之前執行。它以執行當時的台灣／紐約當地日期查核各市場交易日，只有兩邊確定休市才輸出 `should_update=false` 與 `BOTH_MARKETS_CLOSED_SKIP`。任一市場確定開市就繼續；若無法確定是否兩邊休市，回報錯誤並保留正式版本。
+
+排程仍為 UTC `0 23 * * *`。一般手動執行也遵守同一閘門，只有手動勾選既有 Force publish 才可為維護明確略過休市限制。閘門測試先行，不會讀取私人 Drive 或 OCR 截圖。官網年度資料在每次需要判斷平日時重新讀取，跨年會依各市場年份分別查核，不維護寫死的假日清單。
