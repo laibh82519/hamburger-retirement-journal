@@ -264,3 +264,13 @@ class AdditionalSafetyTests(unittest.TestCase):
             _,_,_,batch=run.inspect_batch(at('2026-12-28T22:00:00Z'))
             self.assertEqual(batch['cycle'],'2026-12-28')
             self.assertTrue(all(pending['sources'][m]['md5']==meta['md5Checksum'] for m,meta in batch['catalog'].items()))
+
+    def test_bounded_receipts_ack_multiple_notes_between_source_updates(self):
+        first=build();second=build(first,cycle='2026-12-29',stamp='2026-12-29T21:40:00Z',now='2026-12-29T22:00:00Z',day=431,tw='12',us='22',image=b'next image')
+        queue=second['tradingState']['outbox'];latest=queue[-1]
+        note={'cycleDate':latest['cycleDate'],'sourceChangeId':latest['changeId'],
+              'rows':[{**r,'market':g['market'],'from':g['from'],'to':g['to']} for g in latest['changes'] for r in g['events']],
+              'acknowledgedCycles':[{'cycleDate':i['cycleDate'],'changeId':i['changeId']} for i in queue]}
+        self.assertEqual(c.acknowledge(queue,note),[])
+        note['rows'][0]['quantityChange']='999'
+        self.assertEqual(len(c.acknowledge(queue,note)),2)

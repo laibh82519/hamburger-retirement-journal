@@ -106,6 +106,8 @@ def validate_public(public):
             raise InvalidInput('PUBLIC_CYCLE_SCHEMA_REJECTED')
         if datetime.fromisoformat(trading['publishedAt']).tzinfo is None:
             raise InvalidInput('PUBLIC_CYCLE_SCHEMA_REJECTED')
+        if trading['latest']['changes'] != public['changes'] or trading['latest']['sourceRelease'] != public['releaseId']:
+            raise InvalidInput('PUBLIC_CYCLE_LATEST_MISMATCH')
         seen_cycles = []
         for item in [trading['latest']] + trading['pendingCycles']:
             exact(item, ('cycleDate', 'complete', 'changeId', 'sourceRelease', 'completedAt', 'markets', 'changes'))

@@ -60,3 +60,5 @@ https://docs.github.com/en/billing/concepts/product-billing/github-actions
 測試使用合成 CSV/OCR／草稿，涵蓋週一至週日、台美不同休市、跨年／夏冬令／提前收盤、跨日／延遲／分批／重傳、來源競速、失敗復原、outbox、缺草稿及跨語言指紋。正式既有投資資料不為測試而強制更新；程式與頁面更新可用既有公開 JSON 部署，真正新週期端到端仍須下一批本人日期命名的真實檔案與已確認草稿驗證。
 
 手動 acceptance 已改為純唯讀 checkpoint audit，明確跳過 preflight/stage/發布；不再為驗收強制更新真實資料。
+
+已複盤收據最多 7 個週期／指紋，隨下一份已確認正式文章傳遞；讓多期補發不必等慢慢自由重新發布，並可一次精確移出已完成的 outbox。不是永久文章／交易歷史。離線 stage/check/release 亦使用同一個完整來源及已確認草稿門檻，不另設寬鬆發布入口。

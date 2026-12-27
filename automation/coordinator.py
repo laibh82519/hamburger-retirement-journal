@@ -90,19 +90,28 @@ def acknowledge(queue, note):
     if not isinstance(note, dict) or not note.get('cycleDate') or not note.get('sourceChangeId') or not isinstance(note.get('rows'), list):
         return copy.deepcopy(queue)
     keep = []
+    # Prior receipts come only from the same public notes repository's successful source/draft checks.
+    receipts = note.get('acknowledgedCycles', [])
+    if not isinstance(receipts, list) or len(receipts) > MAX_OUTBOX:
+        receipts = []
+    current_matches = False
+    current_item = next((i for i in queue if i['cycleDate'] == note['cycleDate'] and i['changeId'] == note['sourceChangeId']), None)
+    if current_item:
+        try:
+            groups = []
+            for group in current_item['changes']:
+                rows = [r for r in note['rows'] if r['market'] == group['market']]
+                if any(r['from'] != group['from'] or r['to'] != group['to'] for r in rows):
+                    raise ValueError()
+                groups.append({**group, 'events': [{k: r[k] for k in ('symbol', 'name', 'kind', 'quantityChange')} for r in rows]})
+            current_matches = event_id(current_item['cycleDate'], groups) == current_item['changeId']
+        except (KeyError, ValueError, TypeError):
+            pass
     for item in queue:
-        matched = False
-        if item['cycleDate'] == note['cycleDate'] and item['changeId'] == note['sourceChangeId']:
-            try:
-                groups = []
-                for group in item['changes']:
-                    rows = [r for r in note['rows'] if r['market'] == group['market']]
-                    if any(r['from'] != group['from'] or r['to'] != group['to'] for r in rows):
-                        raise ValueError()
-                    groups.append({**group, 'events': [{k: r[k] for k in ('symbol', 'name', 'kind', 'quantityChange')} for r in rows]})
-                matched = event_id(item['cycleDate'], groups) == item['changeId']
-            except (KeyError, ValueError, TypeError):
-                matched = False
+        matched = current_matches and item is current_item
+        if current_matches and any(isinstance(r, dict) and r.get('cycleDate') == item['cycleDate'] and
+                                   r.get('changeId') == item['changeId'] for r in receipts):
+            matched = True
         if not matched:
             keep.append(copy.deepcopy(item))
     return keep
