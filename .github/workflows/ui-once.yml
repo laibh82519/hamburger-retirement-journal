@@ -1,0 +1,60 @@
+name: One-time UI publication
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: retirement-pages-and-checkpoint
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: vars.PUBLICATION_APPROVED == 'true' && github.event.repository.private == false && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Regression tests without private inputs
+        run: |
+          python3 -m unittest discover -s tests -p 'test_*.py' -q
+          node --test tests/data.test.mjs
+      - name: Build UI with byte-identical already-public data
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, urllib.request, uuid
+          from pathlib import Path
+          from automation.pipeline import build_public
+          base = 'https://laibh82519.github.io/hamburger-retirement-journal/'
+          snapshots = {}
+          for name in ('live.json', 'records.json'):
+              request = urllib.request.Request(base + 'data/' + name + '?ui=' + uuid.uuid4().hex, headers={'Cache-Control': 'no-cache'})
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  snapshots[name] = response.read(10_000_001)
+              assert len(snapshots[name]) <= 10_000_000
+          public = json.loads(snapshots['live.json'])
+          records = json.loads(snapshots['records.json'])
+          assert records['records'] == public['records'] and records['target'] == public['target']
+          build_public(Path.cwd(), Path('dist'), public)
+          for name, raw in snapshots.items():
+              destination = Path('dist/data') / name
+              destination.write_bytes(raw)
+              assert destination.read_bytes() == raw
+              print(name + ' PUBLIC_DATA_PRESERVED sha256=' + hashlib.sha256(raw).hexdigest())
+          print('UI_ONLY_BUILD_READY: no Drive, OAuth, Secrets or private checkpoint accessed')
+          PY
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+          retention-days: 1
+      - name: Publish UI only
+        id: deployment
+        uses: actions/deploy-pages@v4

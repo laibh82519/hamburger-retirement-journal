@@ -35,3 +35,5 @@
 .holdings-market-switch{display:inline-flex;gap:3px;margin-bottom:20px}.holdings-market-switch button{min-width:76px}.change-quantity{white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}#daily-note-title{line-height:1.65}#daily-note-body{line-height:2}#daily-note-date{font-variant-numeric:tabular-nums}@media(max-width:700px){.holdings-market-switch{margin-bottom:15px}.holdings-market-switch button{font-size:11px;min-width:70px;min-height:44px;padding:8px 15px}.change-market .data-table{min-width:420px}}
 
 .changes-heading{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px 16px}.changes-heading h3{margin:0}.investment-notes-link{font-size:11px;color:var(--green);white-space:nowrap;border-bottom:1px solid #a9b09d}.investment-notes-link:hover{color:#839260}
+
+.changes-footer{display:flex;justify-content:flex-end;margin-top:20px}.changes-heading>.small-label{font-variant-numeric:tabular-nums}.change-market>.small-label{display:block;margin-bottom:5px}

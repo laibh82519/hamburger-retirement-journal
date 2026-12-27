@@ -95,3 +95,38 @@ test('daily reflections survive the year boundary and provide nonempty original 
   assert.equal(seen.size, 60);
   assert.equal(getDailyNote(new Date('2026-12-31T16:00:00Z')).date, '2027-01-01');
 });
+
+const { marketClosureReason, tradeMarketSummaries } = await import('../data.mjs');
+test('closure summaries use the snapshot date and confirmed market-specific reasons', () => {
+  assert.equal(marketClosureReason('TW', '2026-12-25'), '行憲紀念日');
+  assert.equal(marketClosureReason('US', '2026-12-25'), '聖誕節');
+  assert.equal(marketClosureReason('US', '2026-12-24'), ''); // early close is a trading day
+  assert.equal(marketClosureReason('TW', '2026-12-26'), '週末例行');
+  assert.equal(marketClosureReason('TW', '2026-12-28'), '');
+  assert.equal(marketClosureReason('US', '2030-12-25'), ''); // unverified year
+  assert.equal(marketClosureReason('US', '2026-02-30'), '');
+});
+test('both markets stay visible and missing comparisons never become zero-change claims', () => {
+  const data = { holdings: [{ market: 'TW', asOf: '2026-12-25' }, { market: 'US', asOf: '2026-12-25' }], changes: [{ market: 'US', from: '2026-12-25', to: '2026-12-25', status: 'compared', events: [] }] };
+  const before = JSON.stringify(data), rows = tradeMarketSummaries(data);
+  assert.deepEqual(rows.map(row => row.market), ['TW', 'US']);
+  assert.match(rows[0].summary, /行憲紀念日休市.*沒有新的持股比對/);
+  assert.match(rows[1].summary, /聖誕節休市.*無淨變動/);
+  assert.equal(JSON.stringify(data), before);
+});
+test('actual share changes and first baselines take precedence over closure explanations', () => {
+  const events = [{ symbol: 'EXAMPLE', name: 'synthetic test', kind: '加碼', quantityChange: '0.25' }];
+  const rows = tradeMarketSummaries({ holdings: [], changes: [
+    { market: 'TW', from: '2026-12-24', to: '2026-12-25', status: 'compared', events },
+    { market: 'US', from: null, to: '2026-12-25', status: 'baseline', events: [] }
+  ] });
+  assert.deepEqual(rows[0].events, events);
+  assert.equal(rows[0].summary, '');
+  assert.match(rows[1].summary, /首次持股基準/);
+});
+test('unknown dates use neutral summaries without inventing a closure or missing comparison', () => {
+  const rows = tradeMarketSummaries({ holdings: [], changes: [{ market: 'TW', to: '2026-12-28', status: 'compared', events: [] }] });
+  assert.equal(rows[0].summary, '兩次快照持股無淨變動。');
+  assert.equal(rows[1].summary, '本次沒有新的持股比對紀錄。');
+  assert.equal(rows[1].asOf, null);
+});

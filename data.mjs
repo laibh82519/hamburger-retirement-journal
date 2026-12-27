@@ -89,3 +89,108 @@ export function formatHoldingDecimal(value, signed = false) {
   const sign = negative && nonzero ? '−' : signed && nonzero ? '+' : '';
   return sign + whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (fraction ? '.' + fraction : '');
 }
+
+// Display-only official annual closure snapshot, checked 2026-12-27. Not used by the update gate.
+// TW: https://www.twse.com.tw/holidaySchedule/holidaySchedule?response=json&date=2026 (and date=2027)
+// US: https://ir.theice.com/press/news-details/2025/NYSE-Group-Announces-2026-2027-and-2028-Holiday-and-Early-Closings-Calendar/default.aspx
+// Unlisted weekdays are unknown, never assumed open or assigned a closure reason.
+const DISPLAY_CLOSURES = {
+  "TW": {
+    "2026-01-01": "中華民國開國紀念日",
+    "2026-02-12": "市場無交易，僅辦理結算交割作業",
+    "2026-02-13": "市場無交易，僅辦理結算交割作業",
+    "2026-02-15": "農曆除夕及春節",
+    "2026-02-16": "農曆除夕及春節",
+    "2026-02-17": "農曆除夕及春節",
+    "2026-02-18": "農曆除夕及春節",
+    "2026-02-19": "農曆除夕及春節",
+    "2026-02-20": "農曆除夕及春節",
+    "2026-02-27": "和平紀念日",
+    "2026-02-28": "和平紀念日",
+    "2026-04-03": "兒童節及民族掃墓節",
+    "2026-04-04": "兒童節及民族掃墓節",
+    "2026-04-05": "兒童節及民族掃墓節",
+    "2026-04-06": "兒童節及民族掃墓節",
+    "2026-05-01": "勞動節",
+    "2026-06-19": "端午節",
+    "2026-09-25": "中秋節",
+    "2026-09-28": "孔子誕辰紀念日/ 教師節",
+    "2026-10-09": "國慶日",
+    "2026-10-10": "國慶日",
+    "2026-10-25": "臺灣光復暨金門古寧頭大捷紀念日",
+    "2026-10-26": "臺灣光復暨金門古寧頭大捷紀念日",
+    "2026-12-25": "行憲紀念日",
+    "2027-01-01": "中華民國開國紀念日",
+    "2027-02-02": "市場無交易，僅辦理結算交割作業。",
+    "2027-02-03": "市場無交易，僅辦理結算交割作業。",
+    "2027-02-04": "農曆除夕及春節",
+    "2027-02-05": "農曆除夕及春節",
+    "2027-02-06": "農曆除夕及春節",
+    "2027-02-07": "農曆除夕及春節",
+    "2027-02-08": "農曆除夕及春節",
+    "2027-02-09": "農曆除夕及春節",
+    "2027-02-10": "農曆除夕及春節",
+    "2027-02-28": "和平紀念日",
+    "2027-03-01": "和平紀念日",
+    "2027-04-04": "兒童節及民族掃墓節",
+    "2027-04-05": "兒童節及民族掃墓節",
+    "2027-04-06": "兒童節及民族掃墓節",
+    "2027-04-30": "勞動節",
+    "2027-05-01": "勞動節",
+    "2027-06-09": "端午節",
+    "2027-09-15": "中秋節",
+    "2027-09-28": "孔子誕辰紀念日/ 教師節",
+    "2027-10-10": "國慶日",
+    "2027-10-11": "國慶日",
+    "2027-10-25": "臺灣光復暨金門古寧頭大捷紀念日",
+    "2027-12-24": "行憲紀念日",
+    "2027-12-25": "行憲紀念日",
+    "2027-12-31": "117年中華民國開國紀念日"
+  },
+  "US": {
+    "2026-01-01": "元旦",
+    "2026-01-19": "馬丁路德金紀念日",
+    "2026-02-16": "華盛頓誕辰紀念日",
+    "2026-04-03": "耶穌受難日",
+    "2026-05-25": "陣亡將士紀念日",
+    "2026-06-19": "六月節",
+    "2026-07-03": "美國獨立紀念日",
+    "2026-09-07": "美國勞動節",
+    "2026-11-26": "感恩節",
+    "2026-12-25": "聖誕節",
+    "2027-01-01": "元旦",
+    "2027-01-18": "馬丁路德金紀念日",
+    "2027-02-15": "華盛頓誕辰紀念日",
+    "2027-03-26": "耶穌受難日",
+    "2027-05-31": "陣亡將士紀念日",
+    "2027-06-18": "六月節",
+    "2027-07-05": "美國獨立紀念日",
+    "2027-09-06": "美國勞動節",
+    "2027-11-25": "感恩節",
+    "2027-12-24": "聖誕節"
+  }
+};
+
+export function marketClosureReason(market, date) {
+  if (!['TW', 'US'].includes(market) || typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return '';
+  const parsed = new Date(date + 'T12:00:00Z');
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) return '';
+  if (DISPLAY_CLOSURES[market][date]) return DISPLAY_CLOSURES[market][date];
+  return [0, 6].includes(parsed.getUTCDay()) ? '週末例行' : '';
+}
+
+export function tradeMarketSummaries(data) {
+  return ['TW', 'US'].map(market => {
+    const group = data.changes.find(row => row.market === market);
+    const holding = data.holdings.find(row => row.market === market);
+    const asOf = group?.to || holding?.asOf || null;
+    let summary = '';
+    if (group?.status === 'baseline') summary = '已建立首次持股基準，等待下一份有效紀錄比對。';
+    else if (!group || !group.events.length) {
+      const reason = marketClosureReason(market, asOf);
+      const state = group ? '兩次快照持股無淨變動。' : '本次沒有新的持股比對紀錄。';
+      summary = reason ? `資料日逢${reason}休市；${state}` : state;
+    }
+    return { market, asOf, from: group?.from || null, events: group?.events || [], summary };
+  });
+}
