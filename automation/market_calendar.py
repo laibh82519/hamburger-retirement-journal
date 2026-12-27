@@ -93,7 +93,7 @@ def parse_nyse(content, year):
     months = {name: index for index, name in enumerate(calendar.month_name) if name}
     for rows in parser.tables:
         for index, header in enumerate(rows):
-            if not header or 'Holiday' not in header[0] or str(year) not in header:
+            if not header or 'HOLIDAY' not in header[0].upper() or str(year) not in header:
                 continue
             column = header.index(str(year))
             closed, count = set(), 0
@@ -121,7 +121,15 @@ def twse_calendar(year):
 
 @lru_cache(maxsize=2)
 def nyse_calendar(year):
-    return parse_nyse(read_url(NYSE_URL).decode('utf-8'), year)
+    try:
+        return parse_nyse(read_url(NYSE_URL).decode('utf-8'), year)
+    except CalendarUnavailable:
+        # The rolling table removes prior years. Fixed official archived bulletin, not guessed holidays.
+        if year == 2026:
+            import pathlib
+            archived = json.loads((pathlib.Path(__file__).parent / 'calendars/nyse-2026.json').read_text())
+            return {date.fromisoformat(day) for day in archived['closed']}
+        raise
 
 
 def is_tw_open(day):
@@ -141,8 +149,9 @@ def is_us_open(day):
 def decide(now, tw_check=is_tw_open, us_check=is_us_open):
     if now.tzinfo is None or now.utcoffset() is None:
         raise CalendarUnavailable('TIMEZONE_REQUIRED')
-    days = {'TW': now.astimezone(ZoneInfo('Asia/Taipei')).date(),
-            'US': now.astimezone(ZoneInfo('America/New_York')).date()}
+    from .cycles import completed_day
+    completed = completed_day(now)
+    days = {'TW': completed, 'US': completed}
     states = {}
     for market, check in (('TW', tw_check), ('US', us_check)):
         try:

@@ -69,7 +69,8 @@ def validate_public(public):
     def exact(obj, keys):
         if not isinstance(obj, dict) or set(obj) != set(keys):
             raise InvalidInput("PUBLIC_SCHEMA_REJECTED")
-    exact(public, ("version", "releaseId", "updatedOn", "target", "records", "countdown", "holdings", "cashPct", "changes"))
+    public_keys = ("version", "releaseId", "updatedOn", "target", "records", "countdown", "holdings", "cashPct", "changes")
+    exact(public, public_keys + (("trading",) if "trading" in public else ()))
     if public["version"] != 1 or public["target"] != 50000 or public["cashPct"] is not None:
         raise InvalidInput("PUBLIC_SCHEMA_REJECTED")
     if public["countdown"]:
@@ -97,6 +98,46 @@ def validate_public(public):
                     if not isinstance(row["quantityChange"], str) or number(row["quantityChange"]) == 0:
                         raise InvalidInput("PUBLIC_SCHEMA_REJECTED")
             exact(row, keys)
+    if 'trading' in public:
+        from datetime import date, datetime
+        trading = public['trading']
+        exact(trading, ('schemaVersion', 'publishedAt', 'latest', 'pendingCycles'))
+        if trading['schemaVersion'] != 1 or len(trading['pendingCycles']) > 7:
+            raise InvalidInput('PUBLIC_CYCLE_SCHEMA_REJECTED')
+        if datetime.fromisoformat(trading['publishedAt']).tzinfo is None:
+            raise InvalidInput('PUBLIC_CYCLE_SCHEMA_REJECTED')
+        seen_cycles = []
+        for item in [trading['latest']] + trading['pendingCycles']:
+            exact(item, ('cycleDate', 'complete', 'changeId', 'sourceRelease', 'completedAt', 'markets', 'changes'))
+            date.fromisoformat(item['cycleDate'])
+            if item['complete'] is not True or not isinstance(item['changeId'], str) or len(item['changeId']) != 64:
+                raise InvalidInput('PUBLIC_CYCLE_SCHEMA_REJECTED')
+            if datetime.fromisoformat(item['completedAt']).tzinfo is None:
+                raise InvalidInput('PUBLIC_CYCLE_SCHEMA_REJECTED')
+            if sorted(g['market'] for g in item['changes']) != ['TW', 'US'] or sorted(m['market'] for m in item['markets']) != ['TW', 'US']:
+                raise InvalidInput('PUBLIC_CYCLE_MARKETS_INCOMPLETE')
+            for meta in item['markets']:
+                exact(meta, ('market', 'sessionDate', 'isOpen', 'snapshotDate', 'intervalFrom', 'intervalTo', 'dateBasis'))
+                if meta['snapshotDate'] is not None or type(meta['isOpen']) is not bool or meta['dateBasis'] not in ('owner-labelled-cycle', 'last-valid-closed-market'):
+                    raise InvalidInput('PUBLIC_CYCLE_SCHEMA_REJECTED')
+                group = next(g for g in item['changes'] if g['market'] == meta['market'])
+                if meta['intervalFrom'] != group['from'] or meta['intervalTo'] != group['to']:
+                    raise InvalidInput('PUBLIC_CYCLE_SCHEMA_REJECTED')
+                if meta['isOpen']:
+                    if meta['sessionDate'] != item['cycleDate'] or group['to'] != item['cycleDate'] or group['status'] not in ('baseline', 'compared'):
+                        raise InvalidInput('PUBLIC_CYCLE_SCHEMA_REJECTED')
+                elif meta['sessionDate'] is not None or group['status'] != 'closed' or group['events']:
+                    raise InvalidInput('PUBLIC_CYCLE_SCHEMA_REJECTED')
+            from .coordinator import event_id
+            if event_id(item['cycleDate'], item['changes']) != item['changeId']:
+                raise InvalidInput('PUBLIC_CYCLE_FINGERPRINT_MISMATCH')
+            # Reuse the complete public-event allowlist for queued cycles as well.
+            projection = {key: public[key] for key in public_keys}
+            projection['changes'] = item['changes']
+            validate_public(projection)
+        seen_cycles = [item['cycleDate'] for item in trading['pendingCycles']]
+        if seen_cycles != sorted(set(seen_cycles)):
+            raise InvalidInput('PUBLIC_CYCLE_SCHEMA_REJECTED')
     json.dumps(public, allow_nan=False)
 
 

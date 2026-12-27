@@ -360,35 +360,111 @@ def emit_changed(value):
             stream.write("changed=" + ("true" if value else "false") + "\n")
 
 
-def stage_cloud(output):
+def read_public_note():
+    # Acknowledgement is public-only and optional. Failure retains the bounded outbox.
+    url = 'https://laibh82519.github.io/hamburger-investment-notes/confirmed.json?ack=' + uuid.uuid4().hex
+    try:
+        with urllib.request.urlopen(url, timeout=15) as response:
+            body = response.read(200_001)
+        return json.loads(body) if len(body) <= 200_000 else None
+    except Exception:
+        return None
+
+
+def inspect_batch(now=None):
+    from datetime import datetime, timezone
+    from .coordinator import plan, WaitForBatch
     config, drive = cloud_client()
     envelope = drive.load_state()
-    state = recover(envelope, get_live_release(config["public_site_url"]))
-    sources = drive.list_inputs(config["drive_folder_id"], config["selectors"])
-    active = state.get("active")
-    new_image = not active or active["sources"]["screenshot"]["hash"] != digest(sources["screenshot"]["raw"])
-    result = candidate(active, sources, ocr(sources["screenshot"]["raw"]) if new_image else None,
-                       read_json(ROOT / "data/records.json"))
-    if result is None and os.environ.get("FORCE_PUBLISH") == "true" and active:
-        import copy
-        result = copy.deepcopy(active)
-        result["releaseId"] = uuid.uuid4().hex
-        result["public"]["releaseId"] = result["releaseId"]
+    state = recover(envelope, get_live_release(config['public_site_url']))
+    if envelope is not None and state != envelope:
+        drive.save_state(state)
+    now = now or datetime.now(timezone.utc)
+    batches = drive.list_batches(config['drive_folder_id'], config['selectors'])
+    pending = state.get('pending')
+    if pending and not pending.get('tradingState'):
+        raise WaitForBatch('WAIT_LEGACY_PENDING_REQUIRES_REVIEW')
+    pending_cycle = (pending or {}).get('tradingState', {}).get('cycle')
+    if pending_cycle and not batches.get(pending_cycle):
+        # A validated failed deployment can be retried even if its original Drive files were removed.
+        # It contains only the existing private parsed checkpoint + sanitized public output, no invented data.
+        from .cycles import completed_day
+        from .pipeline import validate_public
+        validate_public(pending['public'])
+        if pending_cycle > completed_day(now).isoformat():
+            raise WaitForBatch('WAIT_SESSION_CLOSE')
+        latest = pending['public']['trading']['latest']
+        opened = {m['market']: m['isOpen'] for m in latest['markets']}
+        relevant = ['screenshot'] + [m for m in ('TW', 'US') if opened[m]]
+        batch = {'cycle': pending_cycle, 'open': opened, 'completedAt': latest['completedAt'],
+                 'catalog': {m: {'md5Checksum': pending['sources'][m]['md5']} for m in relevant}}
+    else:
+        batch = plan(state.get('active'), batches, now)
+    if batch and len(state.get('active', {}).get('tradingState', {}).get('outbox', [])) >= 7:
+        from .coordinator import acknowledge, WaitForBatch
+        queue = state['active']['tradingState']['outbox']
+        if batch['cycle'] not in [c['cycleDate'] for c in queue] and len(acknowledge(queue, read_public_note())) >= 7:
+            raise WaitForBatch('WAIT_REVIEW_OUTBOX_FULL')
+    return config, drive, state, batch
 
 
-    if result is None:
-        # Recover a previously successful deployment whose checkpoint write failed.
-        if state != envelope:
-            drive.save_state(state)
+def preflight_cloud():
+    from .coordinator import WaitForBatch
+    try:
+        _, _, _, batch = inspect_batch()
+        allowed = batch is not None
+        from .market_calendar import emit_output
+        emit_output(allowed)
+        print('COMPLETE_CYCLE_BATCH_READY' if allowed else 'NO_NEW_DATA')
+    except WaitForBatch as error:
+        from .market_calendar import emit_output
+        emit_output(False)
+        print(str(error))
+
+
+def stage_cloud(output):
+    from datetime import datetime, timezone
+    from .coordinator import candidate as cycle_candidate, WaitForBatch, checksum
+    try:
+        config, drive, state, batch = inspect_batch()
+        active = state.get('active')
+        if batch is None:
+            emit_changed(False)
+            print('NO_NEW_DATA')
+            return
+        pending = state.get('pending')
+        # Reuse a validated failed deployment without OCR or generating another releaseId.
+        reusable = pending and pending.get('tradingState', {}).get('cycle') == batch['cycle'] and all(
+            pending.get('sources', {}).get(m, {}).get('md5') == checksum(meta) for m, meta in batch['catalog'].items())
+        if reusable:
+            result = pending
+        else:
+            downloads = {}
+            for stream, meta in batch['catalog'].items():
+                if not active or active.get('sources', {}).get(stream, {}).get('md5') != checksum(meta):
+                    downloads[stream] = drive.download(meta['id'], limit=12_000_000 if stream == 'screenshot' else 2_000_000)
+            # Detect replacement/overwrite during the read; never publish a mixed catalog.
+            after = drive.list_batches(config['drive_folder_id'], config['selectors']).get(batch['cycle'], {})
+            if any(any(after.get(m, {}).get(k) != meta.get(k) for k in ('id', 'modifiedTime', 'md5Checksum', 'version')) for m, meta in batch['catalog'].items()):
+                raise WaitForBatch('WAIT_SOURCE_CHANGED_DURING_READ')
+            import hashlib
+            from .core import parse_holdings
+            for stream, raw in downloads.items():
+                if hashlib.md5(raw).hexdigest() != checksum(batch['catalog'][stream]):
+                    raise WaitForBatch('WAIT_SOURCE_CHANGED_DURING_READ')
+                if stream in ('TW', 'US'):
+                    parse_holdings(raw, stream, batch['cycle'])
+            observed = ocr(downloads['screenshot']) if 'screenshot' in downloads else None
+            result = cycle_candidate(active, batch, downloads, observed,
+                                     read_json(ROOT / 'data/records.json'), datetime.now(timezone.utc), read_public_note())
+        build_public(ROOT, output, result['public'])
+        state['pending'] = result
+        drive.save_state(state)
+        emit_changed(True)
+        print('SANITIZED_COMPLETE_CYCLE_READY')
+    except WaitForBatch as error:
         emit_changed(False)
-        print("NO_NEW_DATA")
-        return
-    build_public(ROOT, output, result["public"])
-    state["pending"] = result
-    drive.save_state(state)
-    emit_changed(True)
-    print("SANITIZED_CANDIDATE_READY")
-
+        print(str(error))
 
 def finalize_cloud():
     config, drive = cloud_client()
@@ -428,10 +504,13 @@ def main():
     cloud = sub.add_parser("stage")
     cloud.add_argument("--output", default=str(ROOT / "dist"))
     sub.add_parser("finalize")
+    sub.add_parser("preflight")
     args = parser.parse_args()
     try:
         if args.command == "preview":
             preview(args)
+        elif args.command == "preflight":
+            preflight_cloud()
         elif args.command == "stage":
             stage_cloud(args.output)
         else:

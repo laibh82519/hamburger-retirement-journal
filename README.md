@@ -6,7 +6,7 @@
 
 - 獨立儲存庫：<https://github.com/laibh82519/hamburger-retirement-journal>。
 - Google Drive 正式自用授權與 GitHub Secrets 已完成；免費標準 Intel macOS 執行器的 初版 46 項雲端測試與 OCR 編譯通過。
-- 正式網站：<https://laibh82519.github.io/hamburger-retirement-journal/>。完整雲端發布、重複執行與錯誤保留驗收已通過；每天台灣 06:00 自動更新（GitHub 可能延遲）。
+- 正式網站：<https://laibh82519.github.io/hamburger-retirement-journal/>。完整雲端發布、重複執行與錯誤保留驗收已通過；每天台灣 06:00 主排程及有限備援自動更新（GitHub 可能延遲）。
 - 原 Sites 網站：<https://hamburger-slow-freedom.boundlesscompass16.chatgpt.site>。
 - [測試結果與判讀範圍](docs/TEST_RESULTS.md)、[自動更新設定](docs/AUTOMATION_SETUP.md)、[資料使用說明](docs/PRIVACY.md)。
 
@@ -52,3 +52,7 @@ python3 -m http.server 4174 --bind 127.0.0.1 --directory .private/preview
 台股依 TWSE 官方年度開休市 JSON，包含僅結算交割而不交易的日期；美股依 NYSE 官方完整休市表，提早收盤仍視為有交易。日曆無法確認且另一市場也未確認開市時，停止本次更新並保留上一版，不猜測。手動 Force publish 是明確的維護例外，日常排程無法使用此例外。
 
 資料來源：[TWSE 市場開休市日期](https://www.twse.com.tw/zh/trading/holiday.html)、[NYSE Holidays & Trading Hours](https://www.nyse.com/trade/hours-calendars)。不新增付費服務、套件或 AI 呼叫，網站 UI 沒有變動。
+
+## 聯合交易週期修正
+
+以日期命名批次 `YYYY-MM-DD_台股庫存.csv`、`YYYY-MM-DD_美股庫存.csv`、`YYYY-MM-DD_離職倒數.png`。主排程 06:00，備援 06:30、08:00、10:00。交易週期、日期定義、有限待處理佇列、停等條件及零費用邊界，以 [聯合稽核說明](docs/JOINT_CYCLE_AUDIT.md) 為最新規範；下方舊版 06:00 單一排程說明已由此取代。

@@ -2,15 +2,12 @@ name: Validated daily investment update
 
 on:
   schedule:
-    - cron: '0 22 * * *'
+    - cron: '0,30 22 * * *'
+    - cron: '0 0,2 * * *'
   workflow_dispatch:
     inputs:
       acceptance:
-        description: Run cloud acceptance
-        type: boolean
-        default: false
-      force_publish:
-        description: Force publish
+        description: Read-only checkpoint audit (never publish)
         type: boolean
         default: false
 
@@ -44,11 +41,13 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Validate market calendar rules
-        run: python3 -m unittest discover -s tests -p 'test_market_calendar.py' -v
-      - name: Check local trading dates before accessing private inputs
+      - name: Check complete cycle and source fingerprints before OCR
+        if: github.event_name != 'workflow_dispatch' || !inputs.acceptance
         id: market
-        run: python3 -m automation.market_calendar ${{ github.event_name == 'workflow_dispatch' && inputs.force_publish && '--manual-force' || '' }}
+        env:
+          GOOGLE_OAUTH_JSON: ${{ secrets.GOOGLE_OAUTH_JSON }}
+          DRIVE_FOLDER_ID: ${{ secrets.DRIVE_FOLDER_ID }}
+        run: python3 -m automation.run preflight
       - name: Install OCR tools
         if: steps.market.outputs.should_update == 'true'
         run: |
@@ -67,7 +66,6 @@ jobs:
         env:
           GOOGLE_OAUTH_JSON: ${{ secrets.GOOGLE_OAUTH_JSON }}
           DRIVE_FOLDER_ID: ${{ secrets.DRIVE_FOLDER_ID }}
-          FORCE_PUBLISH: ${{ inputs.force_publish }}
         run: python3 -m automation.run stage --output dist
       - name: Configure Pages
         if: steps.update.outputs.changed == 'true'
@@ -88,8 +86,8 @@ jobs:
           GOOGLE_OAUTH_JSON: ${{ secrets.GOOGLE_OAUTH_JSON }}
           DRIVE_FOLDER_ID: ${{ secrets.DRIVE_FOLDER_ID }}
         run: python3 -m automation.run finalize
-      - name: Verify real cloud data, duplicate skips and rejected-input preservation
-        if: steps.market.outputs.should_update == 'true' && github.event_name == 'workflow_dispatch' && inputs.acceptance
+      - name: Read-only verification of published checkpoint and source metadata
+        if: github.event_name == 'workflow_dispatch' && inputs.acceptance
         env:
           GOOGLE_OAUTH_JSON: ${{ secrets.GOOGLE_OAUTH_JSON }}
           DRIVE_FOLDER_ID: ${{ secrets.DRIVE_FOLDER_ID }}

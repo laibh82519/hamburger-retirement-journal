@@ -1,5 +1,5 @@
 /* Static by design: published JSON + optional private browser additions. No analytics. */
-import { TARGET, validateRows, mergeRows, parseJSON, parseCSV, formatHoldingDecimal, tradeMarketSummaries } from './data.mjs?v=market-summary-1';
+import { TARGET, validateRows, mergeRows, parseJSON, parseCSV, formatHoldingDecimal, tradeMarketSummaries } from './data.mjs?v=joint-cycles-1';
 import { getDailyNote } from './quotes.mjs';
 (() => {
   'use strict';
@@ -180,7 +180,7 @@ if (previous && outline.length && outline[0][0] > start) {
       return marketSwitch + liveData.holdings.filter(group => group.market === activeMarket).map(group => {
         const currency = group.market === 'TW' ? 'TWD' : 'USD';
         const metricClass = value => typeof value === 'string' && /[1-9]/.test(value) ? (value.startsWith('-') ? 'holding-loss' : 'holding-gain') : '';
-        return '<article class="empty-records live-market"><div class="live-market-heading"><h3>' + marketName(group.market) + '持股</h3><span class="small-label">資料日期 ' + escapeHTML(group.asOf) + '</span></div>' +
+        return '<article class="empty-records live-market"><div class="live-market-heading"><h3>' + marketName(group.market) + '持股</h3><span class="small-label">' + (liveData.trading ? '庫存週期 ' : '資料日期 ') + escapeHTML(group.asOf) + '</span></div>' +
           '<div class="table-scroll" tabindex="0" role="region" aria-label="' + marketName(group.market) + '持股明細，可左右滑動"><table class="data-table holdings-table"><thead><tr><th scope="col">投資標的</th><th scope="col">股數</th><th scope="col">未實現損益 <small>' + currency + '</small></th><th scope="col">報酬率</th></tr></thead><tbody>' +
          [...group.positions].sort((a, b) => String(a.symbol || 'ZZZZZZ').localeCompare(String(b.symbol || 'ZZZZZZ'), 'en', { numeric: false })).map(row=> '<tr><td>' + (row.symbol ? '<strong>' + escapeHTML(row.symbol) + '</strong><br>' : '') + escapeHTML(row.name) + '</td><td>' + formatHoldingDecimal(row.quantity) + '</td><td class="' + metricClass(row.unrealizedPnl) + '">' + formatHoldingDecimal(row.unrealizedPnl, true) + '</td><td class="' + metricClass(row.returnPct) + '">' + (row.returnPct == null ? '—' : formatHoldingDecimal(row.returnPct, true) + '%') + '</td></tr>').join('') +
           '</tbody></table></div><p class="holdings-scroll-hint">左右滑動，查看完整持股明細 ↔</p></article>';

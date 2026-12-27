@@ -185,7 +185,11 @@ export function tradeMarketSummaries(data) {
     const holding = data.holdings.find(row => row.market === market);
     const asOf = group?.to || holding?.asOf || null;
     let summary = '';
-    if (group?.status === 'baseline') summary = '已建立首次持股基準，等待下一份有效紀錄比對。';
+    if (group?.status === 'closed') {
+      const cycleDate = data.trading?.latest?.cycleDate;
+      const reason = marketClosureReason(market, cycleDate);
+      summary = reason ? `本週期逢${reason}休市，沿用最後有效庫存。` : '本週期休市，沿用最後有效庫存。';
+    } else if (group?.status === 'baseline') summary = '已建立首次持股基準，等待下一份有效紀錄比對。';
     else if (!group || !group.events.length) {
       const reason = marketClosureReason(market, asOf);
       const state = group ? '兩次快照持股無淨變動。' : '本次沒有新的持股比對紀錄。';

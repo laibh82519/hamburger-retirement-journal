@@ -43,7 +43,7 @@ class Drive:
     def _list(self, **params):
         files, token = [], None
         while True:
-            query = {**params, "pageSize": 1000, "fields": "nextPageToken,incompleteSearch,files(id,name,mimeType,modifiedTime,size)"}
+            query = {**params, "pageSize": 1000, "fields": "nextPageToken,incompleteSearch,files(id,name,mimeType,modifiedTime,createdTime,md5Checksum,version,size)"}
             if token:
                 query["pageToken"] = token
             response = self._request("https://www.googleapis.com/drive/v3/files?" + urllib.parse.urlencode(query))
@@ -56,7 +56,7 @@ class Drive:
             if len(files) > 10000:
                 raise InvalidInput("DRIVE_FOLDER_TOO_LARGE")
 
-    def list_inputs(self, folder_id, selectors):
+    def list_catalog(self, folder_id, selectors, allow_missing=False):
         if not re.fullmatch(r"[A-Za-z0-9_-]+", folder_id):
             raise InvalidInput("INVALID_FOLDER_ID")
         files = self._list(q=f"'{folder_id}' in parents and trashed=false", spaces="drive")
@@ -64,6 +64,8 @@ class Drive:
         for stream, pattern in selectors.items():
             candidates = [f for f in files if re.fullmatch(pattern, f["name"], flags=re.I)]
             if not candidates:
+                if allow_missing:
+                    continue
                 raise InvalidInput("LATEST_INPUT_NOT_FOUND")
             candidates.sort(key=lambda f: (f["modifiedTime"], f["id"]), reverse=True)
             if len(candidates) > 1 and candidates[0]["modifiedTime"] == candidates[1]["modifiedTime"]:
@@ -71,11 +73,38 @@ class Drive:
             selected = candidates[0]
             if int(selected.get("size", "0")) > (12_000_000 if stream == "screenshot" else 2_000_000):
                 raise InvalidInput("INPUT_TOO_LARGE")
-            result[stream] = {"id": selected["id"], "asOf": datetime.fromisoformat(selected["modifiedTime"].replace("Z", "+00:00")).astimezone(ZoneInfo("Asia/Taipei")).date().isoformat(),
-                              "raw": self.download(selected["id"], limit=12_000_000 if stream == "screenshot" else 2_000_000)}
+            result[stream] = selected
         if len({s["id"] for s in result.values()}) != len(result):
             raise InvalidInput("SOURCE_SELECTORS_OVERLAP")
         return result
+
+    def list_batches(self, folder_id, selectors):
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", folder_id):
+            raise InvalidInput("INVALID_FOLDER_ID")
+        from datetime import date
+        files = self._list(q=f"'{folder_id}' in parents and trashed=false", spaces="drive")
+        batches = {}
+        for stream, pattern in selectors.items():
+            for item in files:
+                match = re.fullmatch(pattern, item['name'], flags=re.I)
+                if not match:
+                    continue
+                cycle = match.group('cycle')
+                date.fromisoformat(cycle)
+                if int(item.get('size', '0')) > (12_000_000 if stream == 'screenshot' else 2_000_000):
+                    raise InvalidInput('INPUT_TOO_LARGE')
+                selected = batches.setdefault(cycle, {}).get(stream)
+                if selected and item['modifiedTime'] == selected['modifiedTime'] and item['id'] != selected['id']:
+                    raise InvalidInput('AMBIGUOUS_DATED_BATCH')
+                if not selected or item['modifiedTime'] > selected['modifiedTime']:
+                    batches[cycle][stream] = {**item, 'cycleDate': cycle}
+        return batches
+
+    def list_inputs(self, folder_id, selectors):
+        # Legacy local acceptance interface. Upload dates are NOT used by the production cycle coordinator.
+        return {stream: {"id": item["id"], "asOf": datetime.fromisoformat(item["modifiedTime"].replace("Z", "+00:00")).astimezone(ZoneInfo("Asia/Taipei")).date().isoformat(),
+                         "raw": self.download(item["id"], limit=12_000_000 if stream == "screenshot" else 2_000_000)}
+                for stream, item in self.list_catalog(folder_id, selectors).items()}
 
     def download(self, file_id, limit=10_000_000):
         return self._request("https://www.googleapis.com/drive/v3/files/" + urllib.parse.quote(file_id, safe="") + "?alt=media", raw=True, limit=limit)

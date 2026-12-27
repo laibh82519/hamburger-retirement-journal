@@ -281,10 +281,7 @@ class PipelineTests(unittest.TestCase):
         class FakeDrive:
             writes = []
             def load_state(self): return None
-            def list_inputs(self, *args):
-                rows = sources()
-                rows["US"]["raw"] = b"corrupt csv"
-                return rows
+            def list_batches(self, *args): raise InvalidInput("INVALID_CSV")
             def save_state(self, state): self.writes.append(state)
         drive = FakeDrive()
         with tempfile.TemporaryDirectory() as temp, patch.object(run, "cloud_client", return_value=({"public_site_url": "https://example.github.io/site", "drive_folder_id": "folder", "selectors": {}}, drive)), patch.object(run, "get_live_release", return_value=None), patch.object(run, "ocr", return_value=parse_ocr(ocr_observations())):
@@ -295,8 +292,8 @@ class PipelineTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/daily-update.yml").read_text()
         active_lines = "\n".join(line for line in workflow.splitlines() if not line.lstrip().startswith("#"))
         if "schedule:" in active_lines:
-            self.assertEqual(active_lines.count("cron:"), 1)
-            self.assertIn("cron: '0 22 * * *'", active_lines)
+            self.assertEqual(active_lines.count("cron:"), 2)
+            self.assertIn("cron: '0,30 22 * * *'", active_lines)
         self.assertIn("PUBLICATION_APPROVED == 'true'", active_lines)
         self.assertIn("path: dist", active_lines)
         self.assertNotIn("path: .private", active_lines)

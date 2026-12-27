@@ -3,8 +3,8 @@
   "public_site_url": "SET_WITH_PUBLIC_SITE_URL_VARIABLE",
   "state_namespace": "hamburger-retirement",
   "selectors": {
-    "TW": ".*台股.*\\.csv",
-    "US": ".*美股.*\\.csv",
-    "screenshot": ".*\\.(?:png|jpe?g)"
+    "TW": "(?P<cycle>\\d{4}-\\d{2}-\\d{2})_台股庫存\\.csv",
+    "US": "(?P<cycle>\\d{4}-\\d{2}-\\d{2})_美股庫存\\.csv",
+    "screenshot": "(?P<cycle>\\d{4}-\\d{2}-\\d{2})_離職倒數\\.(?:png|jpe?g)"
   }
 }

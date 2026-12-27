@@ -1,12 +1,14 @@
 name: Test without private data
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   test:
     if: github.event.repository.private == false
-    runs-on: macos-26-intel
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
@@ -17,5 +19,3 @@ jobs:
           python-version: '3.12'
       - run: python3 -m unittest discover -s tests -p 'test_*.py' -v
       - run: node --test tests/data.test.mjs
-      - name: Compile free on-device OCR
-        run: swiftc automation/ocr.swift -o "$RUNNER_TEMP/retirement-ocr"

@@ -72,8 +72,8 @@ class CalendarTests(unittest.TestCase):
             self.assertFalse(market.is_us_open(date(2026, 12, 26)))
 
     def test_saturday_taipei_uses_friday_new_york_in_winter_and_summer(self):
-        for instant, tw, us in (('2026-12-18T22:00:00+00:00', '2026-12-19', '2026-12-18'),
-                                ('2026-07-10T22:00:00+00:00', '2026-07-11', '2026-07-10')):
+        for instant, tw, us in (('2026-12-18T22:00:00+00:00', '2026-12-18', '2026-12-18'),
+                                ('2026-07-10T22:00:00+00:00', '2026-07-10', '2026-07-10')):
             seen = {}
             def check_tw(day): seen['TW'] = day.isoformat(); return False
             def check_us(day): seen['US'] = day.isoformat(); return True
@@ -95,7 +95,7 @@ class CalendarTests(unittest.TestCase):
     def test_cross_year_local_dates_and_naive_time(self):
         instant = datetime.fromisoformat('2026-12-31T22:00:00+00:00')
         result = market.decide(instant, lambda d: False, lambda d: True)
-        self.assertEqual(result['dates'], {'TW': '2027-01-01', 'US': '2026-12-31'})
+        self.assertEqual(result['dates'], {'TW': '2026-12-31', 'US': '2026-12-31'})
         with self.assertRaises(market.CalendarUnavailable): market.decide(datetime(2026, 12, 26))
 
     def test_closed_gate_emits_skip_without_updating_any_website_files(self):
@@ -126,9 +126,9 @@ class CalendarTests(unittest.TestCase):
         self.assertLess(workflow.index('id: market'), workflow.index('name: Install OCR tools'))
         for name in ('Install OCR tools', 'Read private inputs and stage validated public output', 'Maintain a date-only repository heartbeat every 28 days'):
             self.assertIn('- name: ' + name + "\n        if: steps.market.outputs.should_update == 'true'", workflow)
-        self.assertIn("if: steps.market.outputs.should_update == 'true' && github.event_name == 'workflow_dispatch' && inputs.acceptance", workflow)
-        self.assertIn("github.event_name == 'workflow_dispatch' && inputs.force_publish", workflow)
-        self.assertIn("cron: '0 22 * * *'", workflow)
+        self.assertIn("if: github.event_name == 'workflow_dispatch' && inputs.acceptance", workflow)
+        self.assertIn("python3 -m automation.run preflight", workflow)
+        self.assertIn("cron: '0,30 22 * * *'", workflow)
 
 
 if __name__ == '__main__': unittest.main()
