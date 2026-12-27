@@ -1,6 +1,6 @@
 # 每日更新的設定與維護
 
-目前狀態：使用者已核准；Google 正式自用授權、Secrets、GitHub Pages 及真實雲端驗收均已完成。每日台灣 07:00 排程已啟用，結果見 [TEST_RESULTS.md](TEST_RESULTS.md)。
+目前狀態：使用者已核准；Google 正式自用授權、Secrets、GitHub Pages 及真實雲端驗收均已完成。每日台灣 06:00 排程已啟用，結果見 [TEST_RESULTS.md](TEST_RESULTS.md)。
 
 ## 資料流
 
@@ -29,7 +29,7 @@
 6. 設定 repository variables：`PUBLIC_SITE_URL` 為實際 Pages 網址、`STATE_NAMESPACE` 為獨立名稱。目前 `PUBLICATION_APPROVED=true`，已獲擁有者明確核准。
 7. 設定 Pages source 為 GitHub Actions；先手動執行不讀私人資料的 `Test without private data`。現有 Sites 網站維持原狀。
 8. 使用者確認公開欄位後，才將 `PUBLICATION_APPROVED` 設為 `true`，手動執行一次受控更新、核對公開內容與 checkpoint。保持 schedule 尚未啟用，直到這次測試也確認成功。
-9. 最後啟用 `daily-update.yml` 的 `schedule`，時間 `0 23 * * *`（台灣 07:00）。GitHub 可能延遲啟動。檔案每天放入私人 Drive，Mac 不需開機。
+9. 最後啟用 `daily-update.yml` 的 `schedule`，時間 `0 22 * * *`（台灣 06:00）。GitHub 可能延遲啟動。檔案每天放入私人 Drive，Mac 不需開機。
 
 ## 工作流程限制
 
@@ -52,4 +52,4 @@ preview 不會連線寫入 Drive，不會發布。只有受控的 `stage`／`fin
 
 `automation.market_calendar` 在私密資料存取及 OCR 安裝之前執行。它以執行當時的台灣／紐約當地日期查核各市場交易日，只有兩邊確定休市才輸出 `should_update=false` 與 `BOTH_MARKETS_CLOSED_SKIP`。任一市場確定開市就繼續；若無法確定是否兩邊休市，回報錯誤並保留正式版本。
 
-排程仍為 UTC `0 23 * * *`。一般手動執行也遵守同一閘門，只有手動勾選既有 Force publish 才可為維護明確略過休市限制。閘門測試先行，不會讀取私人 Drive 或 OCR 截圖。官網年度資料在每次需要判斷平日時重新讀取，跨年會依各市場年份分別查核，不維護寫死的假日清單。
+排程仍為 UTC `0 22 * * *`。一般手動執行也遵守同一閘門，只有手動勾選既有 Force publish 才可為維護明確略過休市限制。閘門測試先行，不會讀取私人 Drive 或 OCR 截圖。官網年度資料在每次需要判斷平日時重新讀取，跨年會依各市場年份分別查核，不維護寫死的假日清單。

@@ -296,7 +296,7 @@ class PipelineTests(unittest.TestCase):
         active_lines = "\n".join(line for line in workflow.splitlines() if not line.lstrip().startswith("#"))
         if "schedule:" in active_lines:
             self.assertEqual(active_lines.count("cron:"), 1)
-            self.assertIn("cron: '0 23 * * *'", active_lines)
+            self.assertIn("cron: '0 22 * * *'", active_lines)
         self.assertIn("PUBLICATION_APPROVED == 'true'", active_lines)
         self.assertIn("path: dist", active_lines)
         self.assertNotIn("path: .private", active_lines)

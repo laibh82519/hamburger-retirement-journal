@@ -6,7 +6,7 @@
 
 - 獨立儲存庫：<https://github.com/laibh82519/hamburger-retirement-journal>。
 - Google Drive 正式自用授權與 GitHub Secrets 已完成；免費標準 Intel macOS 執行器的 初版 46 項雲端測試與 OCR 編譯通過。
-- 正式網站：<https://laibh82519.github.io/hamburger-retirement-journal/>。完整雲端發布、重複執行與錯誤保留驗收已通過；每天台灣 07:00 自動更新（GitHub 可能延遲）。
+- 正式網站：<https://laibh82519.github.io/hamburger-retirement-journal/>。完整雲端發布、重複執行與錯誤保留驗收已通過；每天台灣 06:00 自動更新（GitHub 可能延遲）。
 - 原 Sites 網站：<https://hamburger-slow-freedom.boundlesscompass16.chatgpt.site>。
 - [測試結果與判讀範圍](docs/TEST_RESULTS.md)、[自動更新設定](docs/AUTOMATION_SETUP.md)、[資料使用說明](docs/PRIVACY.md)。
 
@@ -33,7 +33,7 @@ python3 -m http.server 4174 --bind 127.0.0.1 --directory .private/preview
 
 ## 部署界線
 
-`.github/workflows/daily-update.yml` 已啟用 UTC `0 23 * * *`（台灣 07:00），另可手動觸發。發布需要 `PUBLICATION_APPROVED=true`，且只允許此公開儲存庫的主分支。手動勾選 acceptance 可重新驗證真實資料、無新資料跳過與錯誤保留。
+`.github/workflows/daily-update.yml` 已啟用 UTC `0 22 * * *`（台灣 06:00），另可手動觸發。發布需要 `PUBLICATION_APPROVED=true`，且只允許此公開儲存庫的主分支。手動勾選 acceptance 可重新驗證真實資料、無新資料跳過與錯誤保留。
 
 用 `python3 -m automation.prepare_repo --output .private/github-source` 產生適合新 GitHub 儲存庫的來源白名單，不要推送整個工作資料夾。現有 Sites 的部署副本仍位於 `sites/hamburger-slow-freedom/`，本次未推送或部署該副本。
 
@@ -47,7 +47,7 @@ python3 -m http.server 4174 --bind 127.0.0.1 --directory .private/preview
 
 ## 休市日更新規則
 
-每日台灣 07:00 仍會觸發一次輕量日曆檢查，分別用 Asia/Taipei 與 America/New_York 當地日期。兩個市場均休市才跳過讀取 Drive、OCR、資料發布及維護提交；任一市場開市就沿用原更新流程，沒有新檔案內容仍跳過。台灣週六若對應美股週五交易日，仍保留更新。
+每日台灣 06:00 仍會觸發一次輕量日曆檢查，分別用 Asia/Taipei 與 America/New_York 當地日期。兩個市場均休市才跳過讀取 Drive、OCR、資料發布及維護提交；任一市場開市就沿用原更新流程，沒有新檔案內容仍跳過。台灣週六若對應美股週五交易日，仍保留更新。
 
 台股依 TWSE 官方年度開休市 JSON，包含僅結算交割而不交易的日期；美股依 NYSE 官方完整休市表，提早收盤仍視為有交易。日曆無法確認且另一市場也未確認開市時，停止本次更新並保留上一版，不猜測。手動 Force publish 是明確的維護例外，日常排程無法使用此例外。
 

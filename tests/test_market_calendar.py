@@ -72,8 +72,8 @@ class CalendarTests(unittest.TestCase):
             self.assertFalse(market.is_us_open(date(2026, 12, 26)))
 
     def test_saturday_taipei_uses_friday_new_york_in_winter_and_summer(self):
-        for instant, tw, us in (('2026-12-18T23:00:00+00:00', '2026-12-19', '2026-12-18'),
-                                ('2026-07-10T23:00:00+00:00', '2026-07-11', '2026-07-10')):
+        for instant, tw, us in (('2026-12-18T22:00:00+00:00', '2026-12-19', '2026-12-18'),
+                                ('2026-07-10T22:00:00+00:00', '2026-07-11', '2026-07-10')):
             seen = {}
             def check_tw(day): seen['TW'] = day.isoformat(); return False
             def check_us(day): seen['US'] = day.isoformat(); return True
@@ -82,18 +82,18 @@ class CalendarTests(unittest.TestCase):
             self.assertTrue(decision['should_update'])
 
     def test_either_market_open_allows_update_both_closed_skips(self):
-        instant = datetime.fromisoformat('2026-12-19T23:00:00+00:00')
+        instant = datetime.fromisoformat('2026-12-19T22:00:00+00:00')
         for tw, us in ((False, False), (True, False), (False, True), (True, True)):
             self.assertEqual(market.decide(instant, lambda d: tw, lambda d: us)['should_update'], tw or us)
 
     def test_unknown_is_not_silently_treated_as_closed(self):
-        instant = datetime.fromisoformat('2026-12-19T23:00:00+00:00')
+        instant = datetime.fromisoformat('2026-12-19T22:00:00+00:00')
         def unavailable(day): raise OSError()
         with self.assertRaises(market.CalendarUnavailable): market.decide(instant, lambda d: False, unavailable)
         self.assertTrue(market.decide(instant, lambda d: True, unavailable)['should_update'])
 
     def test_cross_year_local_dates_and_naive_time(self):
-        instant = datetime.fromisoformat('2026-12-31T23:00:00+00:00')
+        instant = datetime.fromisoformat('2026-12-31T22:00:00+00:00')
         result = market.decide(instant, lambda d: False, lambda d: True)
         self.assertEqual(result['dates'], {'TW': '2027-01-01', 'US': '2026-12-31'})
         with self.assertRaises(market.CalendarUnavailable): market.decide(datetime(2026, 12, 26))
@@ -102,7 +102,7 @@ class CalendarTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             output = Path(temp) / 'output'
             with patch.dict(os.environ, {'GITHUB_OUTPUT': str(output)}), patch.object(market, 'decide', return_value={'should_update': False}), contextlib.redirect_stdout(io.StringIO()) as captured:
-                self.assertEqual(market.main(['--at', '2026-12-19T23:00:00Z']), 0)
+                self.assertEqual(market.main(['--at', '2026-12-19T22:00:00Z']), 0)
             self.assertEqual(output.read_text(), 'should_update=false\n')
             self.assertIn('BOTH_MARKETS_CLOSED_SKIP', captured.getvalue())
             self.assertEqual(len(list(Path(temp).iterdir())), 1)
@@ -128,7 +128,7 @@ class CalendarTests(unittest.TestCase):
             self.assertIn('- name: ' + name + "\n        if: steps.market.outputs.should_update == 'true'", workflow)
         self.assertIn("if: steps.market.outputs.should_update == 'true' && github.event_name == 'workflow_dispatch' && inputs.acceptance", workflow)
         self.assertIn("github.event_name == 'workflow_dispatch' && inputs.force_publish", workflow)
-        self.assertIn("cron: '0 23 * * *'", workflow)
+        self.assertIn("cron: '0 22 * * *'", workflow)
 
 
 if __name__ == '__main__': unittest.main()
