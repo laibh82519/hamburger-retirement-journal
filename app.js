@@ -1,5 +1,5 @@
 /* Static by design: published JSON + optional private browser additions. No analytics. */
-import { TARGET, validateRows, mergeRows, parseJSON, parseCSV, formatHoldingDecimal, tradeMarketSummaries } from './data.mjs';
+import { TARGET, validateRows, mergeRows, parseJSON, parseCSV, formatHoldingDecimal, tradeMarketSummaries } from './data.mjs?v=market-summary-1';
 import { getDailyNote } from './quotes.mjs';
 (() => {
   'use strict';
