@@ -66,6 +66,15 @@ class CalendarTests(unittest.TestCase):
         for content, year in ((NYSE_FIXTURE, 2029), ('<html>service unavailable</html>', 2026)):
             with self.assertRaises(market.CalendarUnavailable): market.parse_nyse(content, year)
 
+    def test_nyse_network_error_uses_only_matching_archive(self):
+        market.nyse_calendar.cache_clear()
+        self.addCleanup(market.nyse_calendar.cache_clear)
+        with patch.object(market, 'read_url', side_effect=market.HTTPError('', 503, '', {}, None)):
+            self.assertFalse(market.is_us_open(date(2026, 12, 25)))
+            self.assertTrue(market.is_us_open(date(2026, 12, 29)))
+            with self.assertRaises(market.HTTPError):
+                market.nyse_calendar(2027)
+
     def test_weekends_do_not_need_network(self):
         with patch.object(market, 'read_url', side_effect=AssertionError('network not expected')):
             self.assertFalse(market.is_tw_open(date(2026, 12, 26)))

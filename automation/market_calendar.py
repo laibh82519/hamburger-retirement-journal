@@ -7,6 +7,7 @@ from html.parser import HTMLParser
 import json
 import os
 import re
+from urllib.error import URLError, HTTPError
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
@@ -123,11 +124,13 @@ def twse_calendar(year):
 def nyse_calendar(year):
     try:
         return parse_nyse(read_url(NYSE_URL).decode('utf-8'), year)
-    except CalendarUnavailable:
+    except (CalendarUnavailable, URLError, TimeoutError) as error:
         # The rolling table removes prior years. Fixed official archived bulletin, not guessed holidays.
         if year == 2026:
             import pathlib
             archived = json.loads((pathlib.Path(__file__).parent / 'calendars/nyse-2026.json').read_text())
+            reason = f"HTTP_{error.code}" if isinstance(error, HTTPError) else type(error).__name__
+            print(f"NYSE_CALENDAR_ARCHIVE year=2026 reason={reason}")
             return {date.fromisoformat(day) for day in archived['closed']}
         raise
 
