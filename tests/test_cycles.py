@@ -174,6 +174,22 @@ class JointCycleTests(unittest.TestCase):
         self.assertEqual(cycles.completed_day(at('2026-12-31T22:00:00Z')).isoformat(),'2026-12-31')
 
 class AdditionalSafetyTests(unittest.TestCase):
+    def test_missing_exit_symbol_can_be_resolved_without_new_upload(self):
+        catalog, raw = uploaded()
+        raw['TW'] = csv_bytes('TW', [('AAA', 'Example A', '11', '100')])
+        catalog['2026-12-28']['TW']['md5Checksum'] = hashlib.md5(raw['TW']).hexdigest()
+        now = at('2026-12-28T22:00:00Z')
+        with patch('automation.core.tw_symbol_map', return_value={}):
+            active = base()
+            batch = c.plan(active, catalog, now, sessions())
+            first = c.candidate(active, batch, raw, parse_ocr(ocr_observations(430)), {}, now)
+            self.assertIsNone(c.plan(first, catalog, now, sessions()))
+        batch = c.plan(first, catalog, now, sessions())
+        updated = c.candidate(first, batch, {}, None, {}, now)
+        events = updated['public']['changes'][0]['events']
+        self.assertEqual([e['symbol'] for e in events if e['kind'] == '清倉'], ['BBB'])
+        self.assertIsNone(c.plan(updated, catalog, now, sessions()))
+
     def test_retry_requires_one_common_reading(self):
         readings = {'amount': {'$41963': .9, '$41563': .8}, 'chart_amount': {'$41563': .9}}
         self.assertEqual(run.corroborate_amounts(readings), '$41563')

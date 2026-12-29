@@ -3,6 +3,7 @@ import copy
 from datetime import datetime, date, timedelta, timezone
 import hashlib
 import json
+from . import core
 from .core import InvalidInput, parse_holdings, holding_changes, public_holdings, merge_progress
 from .cycles import TZ, instant, timeline
 from .pipeline import digest, validate_public, HOLDINGS_PROJECTION_VERSION
@@ -75,7 +76,11 @@ def plan(active, batches, now, sessions=None):
         prior = (active or {}).get('sources', {})
         same = all(prior.get(m, {}).get('md5') == checksum(catalog[m]) for m in relevant)
         if watermark == cycle and same:
-            continue
+            # A closed position may no longer appear in either public holdings list.
+            missing = [row['name'] for group in active['public']['changes'] if group['market'] == 'TW'
+                       for row in group['events'] if not row['symbol']]
+            if not state.get('cycle') or not any(name in core.tw_symbol_map() for name in missing):
+                continue
         if active and watermark != cycle and prior.get('screenshot', {}).get('md5') == checksum(catalog['screenshot']):
             raise WaitForBatch('WAIT_NEW_RETIREMENT_SCREENSHOT')
         return {'cycle': cycle, 'open': opened, 'completedAt': selected['completedAt'].isoformat(),
@@ -184,9 +189,14 @@ def candidate(active, batch, downloads, observed, seed, now, note=None):
     known = {(g['market'], p['name']): p['symbol'] for g in projected for p in g['positions']}
     if active:
         known.update({(g['market'], p['name']): p['symbol'] for g in active['public']['holdings'] for p in g['positions'] if p['symbol']})
+    if same_cycle:
+        known.update({(g['market'], r['name']): r['symbol'] for g in active['public']['changes']
+                      for r in g['events'] if r['symbol']})
     for group in changes:
         for row in group['events']:
             row['symbol'] = row['symbol'] or known.get((group['market'], row['name']))
+            if group['market'] == 'TW' and not row['symbol']:
+                row['symbol'] = core.tw_symbol_map().get(row['name'])
     queue = acknowledge(state.get('outbox', []), note)
     queue = [item for item in queue if item['cycleDate'] != cycle]
     release = uuid.uuid4().hex
