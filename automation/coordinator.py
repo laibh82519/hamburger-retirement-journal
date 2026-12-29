@@ -1,4 +1,4 @@
-"""Bounded current-cycle/outbox coordinator. No raw inputs are stored in checkpoints."""
+"""Current-cycle/outbox coordinator. No raw inputs are stored in checkpoints."""
 import copy
 from datetime import datetime, date, timedelta, timezone
 import hashlib
@@ -8,7 +8,6 @@ from .cycles import TZ, instant, timeline
 from .pipeline import digest, validate_public, HOLDINGS_PROJECTION_VERSION
 import uuid
 
-MAX_OUTBOX = 7
 SETTLE_SECONDS = 90
 
 
@@ -64,9 +63,6 @@ def plan(active, batches, now, sessions=None):
             stamp = instant(catalog[m]['modifiedTime'])
             if (now - stamp).total_seconds() < SETTLE_SECONDS:
                 raise WaitForBatch('WAIT_UPLOAD_SETTLING')
-            close = selected['completedAt'] if m == 'screenshot' else selected['closes'][m]
-            if stamp < close:
-                raise WaitForBatch('WAIT_POST_CLOSE_' + m.upper())
         if watermark and cycle > watermark:
             start = date.fromisoformat(watermark) + timedelta(days=1)
             if (day - start).days > 366:
@@ -92,7 +88,7 @@ def acknowledge(queue, note):
     keep = []
     # Prior receipts come only from the same public notes repository's successful source/draft checks.
     receipts = note.get('acknowledgedCycles', [])
-    if not isinstance(receipts, list) or len(receipts) > MAX_OUTBOX:
+    if not isinstance(receipts, list):
         receipts = []
     current_matches = False
     current_item = next((i for i in queue if i['cycleDate'] == note['cycleDate'] and i['changeId'] == note['sourceChangeId']), None)
@@ -190,8 +186,6 @@ def candidate(active, batch, downloads, observed, seed, now, note=None):
     cycle_data = {'cycleDate': cycle, 'complete': True, 'changeId': event_id(cycle, changes),
                   'sourceRelease': release, 'completedAt': batch['completedAt'], 'markets': market_meta, 'changes': changes}
     if any(g['events'] for g in changes):
-        if len(queue) >= MAX_OUTBOX:
-            raise WaitForBatch('WAIT_REVIEW_OUTBOX_FULL')
         queue.append(cycle_data)
     public = {'version': 1, 'releaseId': release, 'updatedOn': now.astimezone(TZ).date().isoformat(), 'target': target,
               'records': history, 'countdown': countdown,

@@ -102,7 +102,7 @@ def validate_public(public):
         from datetime import date, datetime
         trading = public['trading']
         exact(trading, ('schemaVersion', 'publishedAt', 'latest', 'pendingCycles'))
-        if trading['schemaVersion'] != 1 or len(trading['pendingCycles']) > 7:
+        if trading['schemaVersion'] != 1 or not isinstance(trading['pendingCycles'], list):
             raise InvalidInput('PUBLIC_CYCLE_SCHEMA_REJECTED')
         if datetime.fromisoformat(trading['publishedAt']).tzinfo is None:
             raise InvalidInput('PUBLIC_CYCLE_SCHEMA_REJECTED')

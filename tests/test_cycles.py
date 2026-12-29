@@ -189,16 +189,20 @@ class AdditionalSafetyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp,patch.object(run,'inspect_batch',return_value=({},object(),{},None)),patch.object(run,'ocr',side_effect=AssertionError('no OCR')):
             output=Path(temp)/'dist';run.stage_cloud(output);self.assertFalse(output.exists())
 
-    def test_outbox_limit_stops_without_losing_existing_cycles(self):
-        active=build();item=copy.deepcopy(active['tradingState']['outbox'][0])
-        # Synthetic bounded occupancy; validation never promotes this fixture to a live release.
-        active['tradingState']['outbox']=[{**copy.deepcopy(item),'cycleDate':f'2026-12-{d:02d}'} for d in range(21,28)]
-        before=copy.deepcopy(active)
-        catalog,raw=uploaded('2026-12-29','2026-12-29T21:40:00Z',tw='12',us='22',image=b'another')
-        batch=c.plan(active,catalog,at('2026-12-29T22:00:00Z'),sessions=sessions())
-        with self.assertRaisesRegex(c.WaitForBatch,'OUTBOX_FULL'):
-            c.candidate(active,batch,raw,parse_ocr(ocr_observations(day=431)),{},at('2026-12-29T22:00:00Z'))
-        self.assertEqual(active,before)
+    def test_intraday_split_uploads_and_eighth_cycle(self):
+        active=base()
+        for i,day in enumerate(('12-28','12-29','12-30','12-31','01-01','01-04','01-05','01-06')):
+            cycle=('2026-' if day.startswith('12') else '2027-')+day
+            catalog,raw=uploaded(cycle,cycle+'T15:20:00Z',str(11+i),str(21+i),str(i).encode())
+            catalog[cycle]['TW']['modifiedTime']=cycle+'T03:00:00Z'
+            catalog[cycle]['screenshot']['modifiedTime']=cycle+'T15:50:00Z'
+            now=at(cycle+'T22:00:00Z')
+            batch=c.plan(active,catalog,now,sessions=sessions())
+            offset=(date.fromisoformat(cycle)-date(2026,12,25)).days
+            active=c.candidate(active,batch,raw,parse_ocr(ocr_observations(day=426+offset)),{},now)
+        queue=active['public']['trading']['pendingCycles']
+        self.assertEqual(len(queue),8)
+        self.assertEqual(queue[0]['cycleDate'],'2026-12-28')
 
     def test_closed_calendar_does_not_drop_a_delayed_unprocessed_cycle(self):
         old=base()

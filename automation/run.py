@@ -361,7 +361,7 @@ def emit_changed(value):
 
 
 def read_public_note():
-    # Acknowledgement is public-only and optional. Failure retains the bounded outbox.
+    # Acknowledgement is public-only and optional. Failure retains the outbox.
     url = 'https://laibh82519.github.io/hamburger-investment-notes/confirmed.json?ack=' + uuid.uuid4().hex
     try:
         with urllib.request.urlopen(url, timeout=15) as response:
@@ -400,11 +400,6 @@ def inspect_batch(now=None):
                  'catalog': {m: {'md5Checksum': pending['sources'][m]['md5']} for m in relevant}}
     else:
         batch = plan(state.get('active'), batches, now)
-    if batch and len(state.get('active', {}).get('tradingState', {}).get('outbox', [])) >= 7:
-        from .coordinator import acknowledge, WaitForBatch
-        queue = state['active']['tradingState']['outbox']
-        if batch['cycle'] not in [c['cycleDate'] for c in queue] and len(acknowledge(queue, read_public_note())) >= 7:
-            raise WaitForBatch('WAIT_REVIEW_OUTBOX_FULL')
     return config, drive, state, batch
 
 
