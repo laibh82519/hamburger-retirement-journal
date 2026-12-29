@@ -30,6 +30,13 @@ def save_private(path, content):
         json.dump(content, stream, ensure_ascii=False, indent=2, allow_nan=False)
 
 
+def corroborate_amounts(readings):
+    common = readings["amount"].keys() & readings["chart_amount"].keys()
+    if len(common) != 1:
+        raise InvalidInput("OCR_AMOUNT_NOT_CORROBORATED")
+    return common.pop()
+
+
 def ocr(raw):
     if sys.platform.startswith("linux"):
         import csv
@@ -262,17 +269,39 @@ def ocr(raw):
                 add(graph_box, ("目標$" + str(chart_values[0]),
                                 min(label_conf, *chart_confidences)))
 
+            amount_rows = {}
+
             def amount():
                 box = boxes["amount"]
                 primary = {"lang": "eng", "chars": "0123456789,"}
                 fallback = tuple({**primary, "scale": scale, "resample": lanczos} for scale in (2, 3, 5))
                 value, conf = read_valid(box, "white", amount_pattern, "OCR_AMOUNT_INVALID", primary, fallback, preserve_spaces=True)
                 add(box, ("$" + value, conf))
+                amount_rows["amount"] = rows[-1]
 
             def chart_amount():
                 box = boxes["chart_amount"]
                 add(box, read_valid(box, "white", currency, "OCR_AMOUNT_NOT_CORROBORATED",
                                     money_primary, money_fallback, preserve_spaces=True))
+                amount_rows["chart_amount"] = rows[-1]
+
+            def retry_amounts():
+                readings = {}
+                for name, row in amount_rows.items():
+                    chart = name == "chart_amount"
+                    pattern = currency if chart else amount_pattern
+                    values = {row["text"].replace(",", ""): row["confidence"]}
+                    for scale, threshold in ((2, 175), (3, 130), (5, 200), (2, 110)):
+                        value, conf = optional_read(boxes[name], "white", "eng",
+                                                    "0123456789,$" if chart else "0123456789,",
+                                                    scale=scale, white_threshold=threshold, resample=lanczos)
+                        if conf >= .25 and re.fullmatch(pattern, value.strip()):
+                            key = value.strip().replace(",", "")
+                            values[key if chart else "$" + key] = conf
+                    readings[name] = values
+                value = corroborate_amounts(readings)
+                for name, row in amount_rows.items():
+                    row.update(text=value, confidence=readings[name][value])
 
             def percent():
                 box = boxes["percent"]
@@ -303,6 +332,9 @@ def ocr(raw):
                       + " CROSS_VALIDATION=SKIPPED", file=sys.stderr)
                 raise InvalidInput(errors[0])
             try:
+                if len({row["text"].replace(",", "") for row in amount_rows.values()}) > 1:
+                    print("OCR_AMOUNT_RETRY", file=sys.stderr)
+                    retry_amounts()
                 result = parse_ocr(rows)
             except InvalidInput:
                 print("OCR_DIAGNOSTICS: " + " ".join(name + "=" + result for name, result in status.items())
@@ -338,7 +370,7 @@ def get_live_release(url):
     except urllib.error.HTTPError as error:
         if error.code == 404:
             return None
-        raise InvalidInput("PUBLIC_SITE_READ_FAILED") from None
+        raise InvalidInput(f"PUBLIC_SITE_HTTP_{error.code}") from None
     except (urllib.error.URLError, KeyError, json.JSONDecodeError):
         raise InvalidInput("PUBLIC_SITE_READ_FAILED") from None
 
@@ -513,8 +545,14 @@ def main():
     except InvalidInput as error:
         print("UPDATE_REJECTED: " + str(error), file=sys.stderr)
         return 1
-    except Exception:
-        # Avoid credentials, raw CSV/OCR, source filenames or response bodies in public Actions logs.
+    except Exception as error:
+        # Only report project code locations, never exception text, paths or locals.
+        import traceback
+        if args.command == "preflight":
+            frames = [f"{Path(frame.f_code.co_filename).stem}.{frame.f_code.co_name}:{line}"
+                      for frame, line in traceback.walk_tb(error.__traceback__)
+                      if Path(frame.f_code.co_filename).parent == ROOT / "automation"]
+            print(f"PREFLIGHT_FAILED type={type(error).__name__} steps={' > '.join(frames)}", file=sys.stderr)
         print("UPDATE_FAILED: private details suppressed; previous live version retained.", file=sys.stderr)
         return 1
     return 0

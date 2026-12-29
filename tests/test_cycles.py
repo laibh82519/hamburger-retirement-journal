@@ -174,6 +174,38 @@ class JointCycleTests(unittest.TestCase):
         self.assertEqual(cycles.completed_day(at('2026-12-31T22:00:00Z')).isoformat(),'2026-12-31')
 
 class AdditionalSafetyTests(unittest.TestCase):
+    def test_retry_requires_one_common_reading(self):
+        readings = {'amount': {'$41963': .9, '$41563': .8}, 'chart_amount': {'$41563': .9}}
+        self.assertEqual(run.corroborate_amounts(readings), '$41563')
+        for values in ({'$41963': .9, '$41563': .9}, {'$41562': .9}):
+            with self.assertRaises(run.InvalidInput):
+                run.corroborate_amounts({**readings, 'chart_amount': values})
+
+    def test_revision_requires_newer_screenshot_and_preserves_history(self):
+        first = build()
+        original = copy.deepcopy(first['public']['records'])
+        observed = parse_ocr(ocr_observations(430, 41563, '83.1'))
+        now = at('2026-12-29T22:00:00Z')
+        for stamp in ('2026-12-28T21:40:00Z', '2026-12-28T21:39:00Z', '2026-12-29T21:40:00Z'):
+            files, raw = uploaded('2026-12-29', stamp, image=b'revised')
+            batch = c.plan(first, files, now, sessions())
+            if at(stamp) <= at(first['sources']['screenshot']['modifiedTime']):
+                with self.assertRaisesRegex(c.WaitForBatch, 'WAIT_NEWER'):
+                    c.candidate(first, batch, raw, observed, {}, now)
+                continue
+            revised = c.candidate(first, batch, raw, observed, {}, now)
+            self.assertEqual(revised['public']['records'], original[:-1] + [{**original[-1], 'amount': 41563}])
+            self.assertEqual(first['public']['records'], original)
+
+    def test_preflight_does_not_log_exception_content(self):
+        import io
+        with patch('sys.argv', ['run', 'preflight']), patch('sys.stderr', new_callable=io.StringIO) as log, \
+                patch.object(run, 'cloud_client', side_effect=TimeoutError('private-data')):
+            self.assertEqual(run.main(), 1)
+            self.assertIn('TimeoutError', log.getvalue())
+            self.assertIn('inspect_batch', log.getvalue())
+            self.assertNotIn('private-data', log.getvalue())
+
     def setUp(self):
         self.symbols=patch('automation.core.tw_symbol_map',return_value={'Example A':'AAA','Example B':'BBB'});self.symbols.start()
     def tearDown(self): self.symbols.stop()

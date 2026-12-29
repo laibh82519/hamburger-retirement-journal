@@ -169,7 +169,14 @@ def candidate(active, batch, downloads, observed, seed, now, note=None):
                 raise WaitForBatch('WAIT_RETIREMENT_DAY_CONFIRMATION')
         else:
             as_of = uploaded_on.isoformat()
-        history = merge_progress(history, observed, as_of, target)
+        revision = bool(history and observed['day'] == history[-1]['day'] and
+                        history[-1]['amount'] != observed['amount'])
+        if revision:
+            prior = sources.get('screenshot', {})
+            if (prior.get('asOf') != as_of or not prior.get('modifiedTime') or
+                    instant(image_meta['modifiedTime']) <= instant(prior['modifiedTime'])):
+                raise WaitForBatch('WAIT_NEWER_RETIREMENT_SCREENSHOT')
+        history = merge_progress(history, observed, as_of, target, revise_latest=revision)
         countdown = {**observed['countdown'], 'sourceDay': observed['day'], 'asOf': as_of}
         sources['screenshot'] = {'id': image_meta['id'], 'hash': digest(raw), 'md5': checksum(image_meta),
                                  'asOf': as_of, 'modifiedTime': image_meta['modifiedTime']}

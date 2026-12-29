@@ -229,7 +229,7 @@ def parse_ocr(observations):
     return {"day": day, "amount": amount, "target": target, "percentage": float(percent), "countdown": {"months": months, "days": days}}
 
 
-def merge_progress(history, result, as_of, target):
+def merge_progress(history, result, as_of, target, *, revise_latest=False):
     if result["target"] != target:
         raise InvalidInput("TARGET_CHANGE_REQUIRES_APPROVAL")
     result_date = date.fromisoformat(as_of)
@@ -237,9 +237,12 @@ def merge_progress(history, result, as_of, target):
     rows = [dict(r) for r in history]
     same = next((r for r in rows if r["day"] == record["day"]), None)
     if same:
-        if same["amount"] != record["amount"] or (same["date"] and same["date"] != as_of):
+        if same["date"] and same["date"] != as_of:
             raise InvalidInput("EXISTING_DAY_CONFLICT")
-        same["date"] = as_of
+        if same["amount"] != record["amount"] and not (
+                revise_latest and same is rows[-1] and same["date"] == as_of):
+            raise InvalidInput("EXISTING_DAY_CONFLICT")
+        same.update(record)
     else:
         if rows and result["day"] <= rows[-1]["day"]:
             raise InvalidInput("STALE_SCREENSHOT")

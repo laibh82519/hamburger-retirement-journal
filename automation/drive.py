@@ -37,8 +37,11 @@ class Drive:
             if len(data) > limit:
                 raise InvalidInput("DRIVE_RESPONSE_TOO_LARGE")
             return data if raw else json.loads(data)
-        except (urllib.error.URLError, json.JSONDecodeError):
-            raise InvalidInput("GOOGLE_DRIVE_REQUEST_FAILED") from None
+        except urllib.error.HTTPError as error:
+            service = "DRIVE" if authenticated else "OAUTH"
+            raise InvalidInput(f"GOOGLE_{service}_HTTP_{error.code}") from None
+        except (urllib.error.URLError, json.JSONDecodeError, TimeoutError) as error:
+            raise InvalidInput(f"GOOGLE_DRIVE_REQUEST_FAILED_{type(error).__name__}") from None
 
     def _list(self, **params):
         files, token = [], None
