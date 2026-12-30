@@ -167,10 +167,6 @@ def holding_changes(previous, current):
             continue
         kind = "新建倉" if before is None else "清倉" if after is None else "加碼" if latest > prior else "減碼"
         suspect = possible_rename and (before is None or after is None)
-        if prior > 0 and latest > 0:
-            ratio = max(prior, latest) / min(prior, latest)
-            # Splits/merges are observationally ambiguous. Do not report them as ordinary trades.
-            suspect = suspect or (ratio >= 2 and abs(ratio - ratio.to_integral_value()) < Decimal("0.000001"))
         p = after or before
         events.append({"symbol": p["symbol"], "name": p["name"], "kind": "待確認異動" if suspect else kind,
                        "quantityChange": format(latest - prior, "f")})

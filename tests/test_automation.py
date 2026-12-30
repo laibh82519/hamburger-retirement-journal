@@ -151,10 +151,16 @@ class ChangeTests(unittest.TestCase):
         new = self.snapshot([("AAA", "A", "10", "120")])
         self.assertEqual(holding_changes(old, new)["events"], [])
 
-    def test_split_like_change_is_quarantined(self):
-        old = self.snapshot([("AAA", "A", "10", "100")])
-        new = self.snapshot([("AAA", "A", "20", "100")])
-        self.assertEqual(holding_changes(old, new)["events"][0]["kind"], "待確認異動")
+    def test_integer_ratio_is_classified_by_net_quantity(self):
+        for before, after, kind, delta in (
+            ("10", "20", "加碼", "10"),
+            ("600", "1", "減碼", "-599"),
+        ):
+            with self.subTest(before=before, after=after):
+                old = self.snapshot([("AAA", "A", before, "100")])
+                new = self.snapshot([("AAA", "A", after, "100")])
+                event, = holding_changes(old, new)["events"]
+                self.assertEqual((event["kind"], event["quantityChange"]), (kind, delta))
 
     def test_tw_rename_ambiguity_is_not_presented_as_two_confirmed_trades(self):
         old = self.snapshot([("", "舊名稱", "10", "100")], market="TW")

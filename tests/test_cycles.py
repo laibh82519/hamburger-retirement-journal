@@ -174,6 +174,28 @@ class JointCycleTests(unittest.TestCase):
         self.assertEqual(cycles.completed_day(at('2026-12-31T22:00:00Z')).isoformat(),'2026-12-31')
 
 class AdditionalSafetyTests(unittest.TestCase):
+    def test_prior_uncertain_change_is_rebuilt_once_without_new_upload(self):
+        catalog, raw = uploaded(tw='1')
+        now = at('2026-12-28T22:00:00Z')
+        baseline = base()
+        baseline['holdings']['TW']['positions'][0]['quantity'] = '600'
+        batch = c.plan(baseline, catalog, now, sessions())
+        first = c.candidate(baseline, batch, raw, parse_ocr(ocr_observations(430)), {}, now)
+        first['tradingState'].pop('changeClassificationVersion')
+        for groups in (first['public']['changes'], first['tradingState']['outbox'][0]['changes']):
+            next(row for row in groups[0]['events'] if row['symbol'] == 'AAA')['kind'] = '待確認異動'
+
+        change_id = c.event_id(batch['cycle'], first['public']['changes'])
+        first['public']['trading']['latest']['changeId'] = change_id
+        first['tradingState']['outbox'][0]['changeId'] = change_id
+
+        batch = c.plan(first, catalog, now, sessions())
+        updated = c.candidate(first, batch, {}, None, {}, now)
+        event = next(row for row in updated['public']['changes'][0]['events'] if row['symbol'] == 'AAA')
+        self.assertEqual((event['kind'], event['quantityChange']), ('減碼', '-599'))
+        self.assertEqual(updated['public']['records'], first['public']['records'])
+        self.assertIsNone(c.plan(updated, catalog, now, sessions()))
+
     def test_missing_exit_symbol_can_be_resolved_without_new_upload(self):
         catalog, raw = uploaded()
         raw['TW'] = csv_bytes('TW', [('AAA', 'Example A', '11', '100')])

@@ -10,6 +10,7 @@ from .pipeline import digest, validate_public, HOLDINGS_PROJECTION_VERSION
 import uuid
 
 SETTLE_SECONDS = 90
+CHANGE_CLASSIFICATION_VERSION = 1
 
 
 class WaitForBatch(InvalidInput):
@@ -76,10 +77,18 @@ def plan(active, batches, now, sessions=None):
         prior = (active or {}).get('sources', {})
         same = all(prior.get(m, {}).get('md5') == checksum(catalog[m]) for m in relevant)
         if watermark == cycle and same:
+            if not state.get('cycle'):
+                continue
+            groups = active['public']['changes']
+            # Recompute a prior uncertain classification once under the new rules.
+            refresh_changes = (
+                state.get('changeClassificationVersion', 0) < CHANGE_CLASSIFICATION_VERSION
+                and any(row['kind'] == '待確認異動' for group in groups for row in group['events'])
+            )
             # A closed position may no longer appear in either public holdings list.
-            missing = [row['name'] for group in active['public']['changes'] if group['market'] == 'TW'
+            missing = [row['name'] for group in groups if group['market'] == 'TW'
                        for row in group['events'] if not row['symbol']]
-            if not state.get('cycle') or not any(name in core.tw_symbol_map() for name in missing):
+            if not refresh_changes and not any(name in core.tw_symbol_map() for name in missing):
                 continue
         if active and watermark != cycle and prior.get('screenshot', {}).get('md5') == checksum(catalog['screenshot']):
             raise WaitForBatch('WAIT_NEW_RETIREMENT_SCREENSHOT')
@@ -211,4 +220,5 @@ def candidate(active, batch, downloads, observed, seed, now, note=None):
     validate_public(public)
     return {'releaseId': release, 'holdingsProjectionVersion': HOLDINGS_PROJECTION_VERSION, 'holdings': holdings,
             'sources': sources, 'public': public,
-            'tradingState': {'cycle': cycle, 'beforeHoldings': before, 'outbox': queue}}
+            'tradingState': {'cycle': cycle, 'beforeHoldings': before, 'outbox': queue,
+                             'changeClassificationVersion': CHANGE_CLASSIFICATION_VERSION}}
