@@ -177,14 +177,15 @@ def ocr(raw):
             if full_phone:
                 new_title = (.365, .080, .635, .113)
                 try:
-                    title_reading = read_valid(new_title, "white", r"裸辭倒數", "OCR_TITLE_INVALID", fallback=variants)
+                    # On a high-resolution upload, enlargement can distort 裸 and 辭.
+                    title_reading = read_valid(new_title, "white", r"裸辭倒數", "OCR_TITLE_INVALID",
+                                               {"lang": "chi_tra", "scale": 1}, ({}, *variants))
                 except InvalidInput:
                     pass
                 else:
                     new_phone = True
-                    boxes = {
+                    boxes.update({
                         "title": new_title,
-                        "amount_label": (.032, .511, .335, .538),
                         "countdown": (.275, .248, .715, .316),
                         "months": (.245, .248, .385, .316),
                         "days": (.457, .248, .657, .316),
@@ -198,7 +199,7 @@ def ocr(raw):
                         "chart_amount": (.837, .685, .984, .703),
                         "percent": (.642, .609, .972, .636),
                         "day": (.836, .702, .984, .723),
-                    }
+                    })
 
             def check(name, action):
                 try:
