@@ -173,6 +173,18 @@ class OCRTests(unittest.TestCase):
         self.assertEqual((result["day"], result["amount"], result["target"], result["percentage"]), (424, 41434, 50000, 82.9))
         self.assertEqual(result["countdown"], {"months": 2, "days": 20})
 
+    def test_updated_countdown_title_still_requires_cross_validation(self):
+        rows = ocr_observations(day=431, amount=41668, percent="83.3")
+        for row in rows:
+            if "離職" in row["text"]:
+                row["text"] = "裸辭倒數"
+        self.assertEqual(parse_ocr(rows)["amount"], 41668)
+        for row in rows:
+            if row["x"] > .75 and "$41,668" in row["text"]:
+                row["text"] = "$41,669"
+        with self.assertRaises(InvalidInput):
+            parse_ocr(rows)
+
     def test_amount_percentage_conflict_fails_closed(self):
         with self.assertRaises(InvalidInput): parse_ocr(ocr_observations(percent="89.9"))
 

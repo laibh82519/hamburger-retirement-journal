@@ -190,7 +190,8 @@ def parse_ocr(observations):
         normalized = re.sub(r"\s+", "", normalized).replace("，", ",").replace("＄", "$")
         rows.append({**row, "text": normalized})
     joined = "\n".join(row["text"] for row in rows)
-    if not all(label in joined for label in ("月初提領報酬", "達成進度", "目標", "離職")):
+    if not all(label in joined for label in ("月初提領報酬", "達成進度", "目標")) or not (
+            "離職" in joined or "裸辭倒數" in joined):
         raise InvalidInput("OCR_LAYOUT_NOT_RECOGNIZED")
 
     def unique_int(pattern, selected):

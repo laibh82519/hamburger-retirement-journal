@@ -89,7 +89,7 @@ def ocr(raw):
         with tempfile.TemporaryDirectory(prefix="retirement-ocr-") as temp:
             path = Path(temp) / "crop.png"
 
-            def read(box, mode, lang="chi_tra+eng", chars=None, *, scale=3, black_threshold=100, white_threshold=175, resample=None):
+            def read(box, mode, lang="chi_tra+eng", chars=None, *, scale=3, black_threshold=100, white_threshold=175, resample=None, psm=7):
                 crop = image.crop(tuple(round(v * (w if i % 2 == 0 else h))
                                         for i, v in enumerate(box)))
                 def ink(p):
@@ -107,7 +107,7 @@ def ocr(raw):
                 mask = ImageOps.expand(mask.resize((mask.width * scale, mask.height * scale), resample=resample),
                                        border=20, fill=255)
                 mask.save(path)
-                cmd = ["tesseract", str(path), "stdout", "-l", lang, "--psm", "7"]
+                cmd = ["tesseract", str(path), "stdout", "-l", lang, "--psm", str(psm)]
                 if chars:
                     cmd += ["-c", "tessedit_char_whitelist=" + chars]
                 cmd += ["tsv"]
@@ -171,6 +171,35 @@ def ocr(raw):
                     raise InvalidInput(error + "_AMBIGUOUS")
                 return max(accepted, key=lambda v: v[1])
 
+            # Both phone layouts have the same aspect ratio. Identify the new
+            # screen by its actual navigation title before choosing crop coordinates.
+            new_phone = False
+            if full_phone:
+                new_title = (.365, .080, .635, .113)
+                try:
+                    title_reading = read_valid(new_title, "white", r"裸辭倒數", "OCR_TITLE_INVALID", fallback=variants)
+                except InvalidInput:
+                    pass
+                else:
+                    new_phone = True
+                    boxes = {
+                        "title": new_title,
+                        "amount_label": (.032, .511, .335, .538),
+                        "countdown": (.275, .248, .715, .316),
+                        "months": (.245, .248, .385, .316),
+                        "days": (.457, .248, .657, .316),
+                        "monthly_label": (.057, .465, .163, .495),
+                        "monthly_target": (.164, .461, .425, .495),
+                        "chart_target": (.126, .671, .320, .689),
+                        "chart_target_label": (.126, .671, .197, .689),
+                        "chart_target_label_inner": (.128, .672, .197, .689),
+                        "chart_target_value": (.188, .671, .318, .689),
+                        "amount": (.596, .550, .963, .607),
+                        "chart_amount": (.837, .685, .984, .703),
+                        "percent": (.642, .609, .972, .636),
+                        "day": (.836, .702, .984, .723),
+                    }
+
             def check(name, action):
                 try:
                     action()
@@ -182,6 +211,9 @@ def ocr(raw):
 
             def title():
                 box = boxes["title"]
+                if new_phone:
+                    add(box, title_reading)
+                    return
                 # The real label must be present; other words are not significant.
                 add(box, read_valid(box, "white", r".*離職.*", "OCR_TITLE_INVALID",
                                     fallback=variants))
@@ -193,10 +225,19 @@ def ocr(raw):
 
             def countdown():
                 box = boxes["countdown"]
-                count, conf = read_valid(box, "white", r"\d+\s+\d+", "OCR_COUNTDOWN_MISSING",
-                                         {"lang": "eng", "chars": "0123456789 "}, (),
-                                         preserve_spaces=True)
-                months, days = count.split()
+                if new_phone:
+                    digits = {"lang": "eng", "chars": "0123456789", "psm": 8}
+                    alternatives = tuple({**digits, "scale": scale, "resample": lanczos} for scale in (2, 4))
+                    months, m_conf = read_valid(boxes["months"], "white", r"[0-9]+",
+                                                "OCR_COUNTDOWN_MISSING", digits, alternatives)
+                    days, d_conf = read_valid(boxes["days"], "white", r"[0-9]+",
+                                              "OCR_COUNTDOWN_MISSING", digits, alternatives)
+                    conf = min(m_conf, d_conf)
+                else:
+                    count, conf = read_valid(box, "white", r"\d+\s+\d+", "OCR_COUNTDOWN_MISSING",
+                                             {"lang": "eng", "chars": "0123456789 "}, (),
+                                             preserve_spaces=True)
+                    months, days = count.split()
                 if not 0 <= int(months) <= 1200 or not 0 <= int(days) <= 31:
                     raise InvalidInput("OCR_COUNTDOWN_INVALID")
                 add(box, (months + "月" + days + "日", conf))
